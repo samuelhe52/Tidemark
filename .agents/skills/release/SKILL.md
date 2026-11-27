@@ -29,7 +29,7 @@ failure, without working around it.
   nothing but chores landed, say so and ask whether to continue.
 - **Tools and credentials:** `command -v create-dmg`, `gh auth status`, and a
   `Developer ID Application` identity in `security find-identity -v -p codesigning`.
-- **Notary profile:** use `$NOTARY_PROFILE`, or `tidemark-notary` when it is unset.
+- **Notary profile:** use `$NOTARY_PROFILE`, or `notary-profile` when it is unset.
   Check it with `xcrun notarytool history --keychain-profile <profile>`.
 - **`make test` and `make build` pass.** Do not gate on `make lint`; it already
   reports many doc-comment warnings.
