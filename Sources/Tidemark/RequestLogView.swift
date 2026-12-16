@@ -110,7 +110,11 @@ final class RequestLogView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     }
 
     private var headerHeight: CGFloat { table.headerView?.frame.height ?? 0 }
-    private var rowsHeight: CGFloat { CGFloat(entries.count) * 24 }
+    private var rowsHeight: CGFloat { CGFloat(entries.count) * table.rowHeight }
+
+    /// Reserve the same space in the scroll view and the dashboard. With a zero-height
+    /// content clip, AppKit draws an opaque header until the first page arrives.
+    private var bodyHeight: CGFloat { max(rowsHeight, 3 * table.rowHeight) }
 
     /// Sticks the header to the dashboard's viewport top while the rows pass under it.
     ///
@@ -120,8 +124,8 @@ final class RequestLogView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     /// outside the scroll view and are clipped by it.
     private func layoutBody() {
         let top = Self.headingHeight
-        let bottom = top + headerHeight + rowsHeight
-        let pinned = min(max(top, viewportTop), bottom - headerHeight)
+        let bottom = top + headerHeight + bodyHeight
+        let pinned = min(max(top, viewportTop), top + rowsHeight)
         // Resizing can constrain the content clip, so publish its new lock first. Finish
         // tiling before scrolling it: no later layout pass may use the previous clip height.
         clip.lockedY = pinned - top
@@ -249,10 +253,8 @@ final class RequestLogView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     static let valueFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
     static let headerFont = NSFont.systemFont(ofSize: 11, weight: .medium)
 
-    /// Heading, header, rows and status line, with room for a few rows before the first page.
     private func updateHeight() {
-        let rows = max(rowsHeight, 3 * 24)
-        height.constant = Self.headingHeight + headerHeight + rows + Self.statusHeight
+        height.constant = Self.headingHeight + headerHeight + bodyHeight + Self.statusHeight
     }
     /// The section width the columns were last fitted to.
     private var fittedWidth: CGFloat = -1
