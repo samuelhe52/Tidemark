@@ -140,6 +140,7 @@ final class DashboardView: NSView {
         scrollHeight.constant = 0
         let chrome = root.fittingSize.height + Self.padding * 2
         scrollHeight.constant = max(0, min(contentHeight, maxHeight - chrome))
+        requestLogs.loadingHeight = scrollHeight.constant
         return CGSize(width: Self.width, height: chrome + scrollHeight.constant)
     }
 

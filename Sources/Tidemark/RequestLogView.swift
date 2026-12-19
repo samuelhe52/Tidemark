@@ -23,6 +23,7 @@ final class RequestLogView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private let status = NSButton()
     private let columnsButton = NSButton()
     private var height: NSLayoutConstraint!
+    private var statusBottom: NSLayoutConstraint!
     private var entries: [RequestLogEntry] = []
     // Retain the paging boundary even when deduplication removes its row during refresh.
     private var bottomCursor: RequestLogCursor?
@@ -84,17 +85,18 @@ final class RequestLogView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         status.action = #selector(retry)
         status.translatesAutoresizingMaskIntoConstraints = false
         addSubview(status)
+        statusBottom = status.bottomAnchor.constraint(equalTo: topAnchor)
+        height = heightAnchor.constraint(equalToConstant: 0)
         NSLayoutConstraint.activate([
             heading.leadingAnchor.constraint(equalTo: leadingAnchor),
             heading.trailingAnchor.constraint(equalTo: trailingAnchor),
             heading.topAnchor.constraint(equalTo: topAnchor),
-            heading.heightAnchor.constraint(equalToConstant: 28),
+            heading.heightAnchor.constraint(equalToConstant: Self.headingHeight),
             status.leadingAnchor.constraint(equalTo: leadingAnchor),
-            status.bottomAnchor.constraint(equalTo: bottomAnchor),
-            status.heightAnchor.constraint(equalToConstant: 24)
+            statusBottom,
+            status.heightAnchor.constraint(equalToConstant: 24),
+            height
         ])
-        height = heightAnchor.constraint(equalToConstant: 120)
-        height.isActive = true
         updateColumns()
         updateHeight()
         updateStatus()
@@ -112,9 +114,13 @@ final class RequestLogView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private var headerHeight: CGFloat { table.headerView?.frame.height ?? 0 }
     private var rowsHeight: CGFloat { CGFloat(entries.count) * table.rowHeight }
 
-    /// Reserve the same space in the scroll view and the dashboard. With a zero-height
-    /// content clip, AppKit draws an opaque header until the first page arrives.
-    private var bodyHeight: CGFloat { max(rowsHeight, 3 * table.rowHeight) }
+    /// Reserve the measured viewport before the first wheel event, when the clip can still report zero height.
+    var loadingHeight: CGFloat = 0 {
+        didSet { if loadingHeight != oldValue { updateScrollRoom() } }
+    }
+
+    /// The dashboard viewport in this view's coordinates.
+    private var viewport: NSRect = .zero
 
     /// Sticks the header to the dashboard's viewport top while the rows pass under it.
     ///
@@ -123,9 +129,10 @@ final class RequestLogView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     /// distance, so they stay where an unpinned table would put them. Rows above the header fall
     /// outside the scroll view and are clipped by it.
     private func layoutBody() {
+        guard !entries.isEmpty else { return }
         let top = Self.headingHeight
-        let bottom = top + headerHeight + bodyHeight
-        let pinned = min(max(top, viewportTop), top + rowsHeight)
+        let bottom = top + headerHeight + rowsHeight
+        let pinned = min(max(top, viewport.minY), top + rowsHeight)
         // Resizing can constrain the content clip, so publish its new lock first. Finish
         // tiling before scrolling it: no later layout pass may use the previous clip height.
         clip.lockedY = pinned - top
@@ -137,9 +144,6 @@ final class RequestLogView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: clip.lockedY))
         horizontal.reflectScrolledClipView(clip)
     }
-
-    /// The dashboard viewport's top edge in this view's coordinates.
-    private var viewportTop: CGFloat = -.greatestFiniteMagnitude
 
     func updateColumns() {
         guard appliedColumns != settings.requestLogColumns || appliedShortClaude != settings.shortClaudeModelNames
@@ -168,11 +172,11 @@ final class RequestLogView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     func viewportChanged(_ outer: NSScrollView) {
         dashboardScroll = outer
         horizontal.verticalParent = outer
-        let viewport = convert(outer.contentView.bounds, from: outer.contentView)
+        viewport = convert(outer.contentView.bounds, from: outer.contentView)
         let visible = window != nil && !isHiddenOrHasHiddenAncestor && viewport.intersects(bounds)
         if visible && !started { load() }
         if visible && started && !busy && !failed && !complete && viewport.maxY >= bounds.maxY - 24 * 50 { load() }
-        viewportTop = viewport.minY
+        updateScrollRoom()
         layoutBody()
     }
 
@@ -254,14 +258,28 @@ final class RequestLogView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     static let headerFont = NSFont.systemFont(ofSize: 11, weight: .medium)
 
     private func updateHeight() {
-        height.constant = Self.headingHeight + headerHeight + bodyHeight + Self.statusHeight
+        let tableHeight = entries.isEmpty ? 0 : headerHeight + rowsHeight
+        statusBottom.constant = Self.headingHeight + tableHeight + Self.statusHeight
+        updateScrollRoom()
     }
+
+    private func updateScrollRoom() {
+        // Don't stop a scroll at a temporary bottom while the first page is in flight.
+        // For a short result, release the extra space as it scrolls out of view, not under the user.
+        let loading = !started || (busy && entries.isEmpty)
+        let reserve = loading ? loadingHeight : min(height.constant, viewport.height, viewport.maxY)
+        let target = max(statusBottom.constant, reserve)
+        if height.constant != target { height.constant = target }
+    }
+
     /// The section width the columns were last fitted to.
     private var fittedWidth: CGFloat = -1
 
     /// Sizes every column to its widest loaded value or its title, then shares any width left
     /// in the section evenly, so a narrow table spans the panel and a wide one scrolls sideways.
     private func fitColumns() {
+        fittedWidth = bounds.width
+        guard !entries.isEmpty else { return }
         let columns = table.tableColumns
         guard !columns.isEmpty else { return }
         applying = true
@@ -276,7 +294,6 @@ final class RequestLogView: NSView, NSTableViewDataSource, NSTableViewDelegate {
             // A column's width excludes the intercell spacing the table adds around its cells.
             return ceil(widest) + 1
         }
-        fittedWidth = bounds.width
         // Whole points only, with the remainder on the last column, so a fitting table is exactly
         // as wide as the section and never scrolls by a fraction.
         let spacing = Self.cellSpacing * CGFloat(columns.count)
@@ -316,6 +333,8 @@ final class RequestLogView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     }
 
     private func updateStatus() {
+        // Title-only widths would move every header when the first page is fitted.
+        horizontal.isHidden = entries.isEmpty
         status.isEnabled = failed
         status.title =
             failed
