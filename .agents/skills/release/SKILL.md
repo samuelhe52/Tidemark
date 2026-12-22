@@ -9,10 +9,10 @@ Publish one version end to end. The work splits around a single approval gate:
 everything before it is read-only, and everything after it runs without stopping
 unless something fails.
 
-Invoking this skill does not itself authorize commits or pushes
-(`docs-ai/workflow.md`). The maintainer's OK at the gate does, and it covers the
-whole of steps 4-6 for that version. Hold the gate even when the request names a
-version, because the notes and the list of commits are what is being approved.
+Invoking this skill does not itself authorize commits or pushes. The maintainer's
+OK at the gate does, and it covers the whole of steps 4-6 for that version. Hold
+the gate even when the request names a version, because the notes and the list of
+commits are what is being approved.
 
 ## 1. Preflight (read-only)
 
