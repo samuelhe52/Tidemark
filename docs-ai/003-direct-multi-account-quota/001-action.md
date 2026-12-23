@@ -104,7 +104,7 @@ Left as P3: a retry exchange after a rejected renewal does not re-check Live Usa
 
 ## Open questions
 
-- Shared refresh remains best-effort until CC Switch and Tidemark use a single
+- Resolved in [011](../011-codex-token-ownership/000-plan.md) by not sharing. Shared refresh remains best-effort until CC Switch and Tidemark use a single
   refresh owner or mutually implemented coordination protocol. This includes the
   native Codex refresh chain if it shares the managed session: keeping its file
   unchanged does not prove its future renewal will remain valid.

@@ -20,7 +20,7 @@ struct LiveUsageTests {
         try fixture.write(Fixture.managed(["acct-a", "acct-b"]), to: ".cc-switch/codex_oauth_auth.json")
         try fixture.write(#"{"chatgpt_account_id":"acct-b"}"#, to: ".cc-switch/codex_managed_oauth_live_auth.json")
         let services = await fixture.service(live: false, now: now).refresh(userInitiated: true)
-        #expect(fixture.credentials.reads.isEmpty)
+        #expect(fixture.credentials.reads.allSatisfy { $0 == CodexTokenStore.service })
         #expect(fixture.transport.requests.isEmpty)
         #expect(fixture.claudeUsage.runs == 0)
         // `auth.json` names acct-a, so CC Switch's older marker for acct-b does not decide.
@@ -142,8 +142,10 @@ struct LiveUsageTests {
         #expect(codex[0].isActive && codex[0].email == "a@example.com" && codex[0].plan == "plus")
         #expect(codex[0].windows.first?.remainingPercent(at: now) == 30)
         #expect(codex[1].windows.first?.usedPercent == 40)
-        #expect(codex[1].issue == .credentialExpired)
-        #expect(codex[2].windows.isEmpty && codex[2].issue == .credentialExpired)
+        #expect(codex[1].issue == .noCredential)
+        #expect(codex[2].windows.isEmpty && codex[2].issue == .noCredential)
+        // CC Switch's refresh tokens are never spent.
+        #expect(!fixture.transport.requests.contains { $0.url?.host == "auth.openai.com" })
         // The live reading is kept for later, without the token that fetched it.
         let saved = try String(
             contentsOf: fixture.home.appending(path: "Library/Application Support/Tidemark/usage-snapshots.json"),
@@ -409,6 +411,7 @@ final class FakeCredentials: CredentialStore, @unchecked Sendable {
     private var storedItems: [String: Data] = [:]
     private var storedReads: [String] = []
     private var storedDenied: Set<String> = []
+    private var storedReadOnly = false
 
     var items: [String: Data] {
         get { lock.withLock { storedItems } }
@@ -419,6 +422,19 @@ final class FakeCredentials: CredentialStore, @unchecked Sendable {
     var denied: Set<String> {
         get { lock.withLock { storedDenied } }
         set { lock.withLock { storedDenied = newValue } }
+    }
+
+    /// Makes every write fail.
+    var isReadOnly: Bool {
+        get { lock.withLock { storedReadOnly } }
+        set { lock.withLock { storedReadOnly = newValue } }
+    }
+
+    func setGenericPassword(_ data: Data, service: String, account: String) throws {
+        try lock.withLock {
+            if storedReadOnly { throw CredentialAccessError(status: errSecInteractionNotAllowed) }
+            storedItems[service] = data
+        }
     }
 
     func genericPassword(service: String, account: String?) throws -> Data? {

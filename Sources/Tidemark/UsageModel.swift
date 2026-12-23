@@ -22,6 +22,7 @@ final class UsageModel {
     var isSuspended = false
     /// Runs when the dashboard should show new figures; the argument says whether to animate.
     var onChange: ((_ animated: Bool) -> Void)?
+    let codexSignIns: CodexSignInModel
 
     private let settings: SettingsStore
     private let service: UsageService
@@ -33,6 +34,7 @@ final class UsageModel {
     private var appliedProxyAddress: String
     private var lastRefresh = Date.distantPast
     private var timer: Timer?
+    private var codexTimer: Timer?
 
     init(settings: SettingsStore) {
         self.settings = settings
@@ -41,8 +43,10 @@ final class UsageModel {
         proxyOverride = ProxyOverride(settings.proxyAddress)
         let environment = UsageEnvironment.current(proxyOverride: proxyOverride)
         service = UsageService(environment: environment, liveEnabled: settings.liveUsageEnabled)
+        codexSignIns = CodexSignInModel(service: service)
         historyReader = UsageHistoryReader(environment: environment)
         history = DashboardView.History(range: settings.historyRange, view: settings.historyView)
+        codexSignIns.onChange = { [weak self] in self?.refresh(userInitiated: true) }
     }
 
     func start() {
@@ -52,12 +56,25 @@ final class UsageModel {
                 self.refresh(userInitiated: false)
             }
         }
+        // Catches an account that is active only briefly. It reads nothing unless `auth.json` changed.
+        let codexTimer = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, !self.isSuspended else { return }
+                await self.service.copyChangedCodexToken()
+            }
+        }
+        codexTimer.tolerance = 1
+        RunLoop.main.add(codexTimer, forMode: .common)
+        self.codexTimer = codexTimer
         refresh(userInitiated: false)
     }
 
     func stop() {
         timer?.invalidate()
         timer = nil
+        codexTimer?.invalidate()
+        codexTimer = nil
+        codexSignIns.cancel()
         usageLoad.cancel()
         historyLoad.cancel()
     }

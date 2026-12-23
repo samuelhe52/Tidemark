@@ -13,7 +13,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private lazy var companion = CompanionController(settings: settings)
     private let shortcut = GlobalShortcut()
     private lazy var settingsWindow = SettingsWindowController(
-        settings: settings, shortcut: shortcut, resetPosition: { [weak self] in self?.companion.resetPlacement() })
+        settings: settings, shortcut: shortcut, codexSignIns: companion.codexSignIns,
+        resetPosition: { [weak self] in self?.companion.resetPlacement() })
     private var statusItem: NSStatusItem?
     private let liveItem = NSMenuItem(
         title: String(localized: "Live Usage"), action: #selector(toggleLive), keyEquivalent: "")

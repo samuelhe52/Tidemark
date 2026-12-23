@@ -21,6 +21,7 @@ final class CompanionController: NSObject {
     private let panel = CompanionPanel()
     private let stage: CompanionStageView
     private let model: UsageModel
+    var codexSignIns: CodexSignInModel { model.codexSignIns }
     private var placement: DockPlacement?
     private var anchor: DockAnchor?
     private var deadlineTimer: Timer?

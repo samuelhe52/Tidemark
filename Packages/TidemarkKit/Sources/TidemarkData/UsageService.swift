@@ -10,14 +10,19 @@ import Foundation
 
 /// One place that turns local files, live answers and Tidemark's last-good store into usage.
 ///
-/// Native sign-ins stay read-only. Managed CC Switch Codex accounts may renew their OAuth
-/// tokens and write rotations back to the owner store; access tokens are cached in memory only.
+/// Codex's and CC Switch's sign-ins stay read-only and are never renewed. An account Codex is not
+/// using is read with Tidemark's own sign-in, or with a copy of the access token Codex last used.
 /// Live Claude usage comes from Claude Code itself, which owns its token and its renewal.
 public actor UsageService {
     private let environment: UsageEnvironment
     private let sources: LocalSources
-    private let managedCredentials: ManagedCodexCredentials
-    private var rejectedNativeTokens: [String: String] = [:]
+    private let codexTokens: CodexTokenStore
+    /// Access tokens the usage service answered 401 to.
+    private var rejectedTokens: Set<String> = []
+    /// The tokens an account had when its sign-in last failed; different ones end its wait.
+    private var failedTokens: [String: Set<String>] = [:]
+    /// The modification date of the `auth.json` last checked for a token to copy.
+    private var copiedAuthDate: Date?
     private let jitter: @Sendable () -> Double
     private var liveEnabled: Bool
     private var gate = LiveRequestGate()
@@ -44,7 +49,7 @@ public actor UsageService {
     init(environment: UsageEnvironment, liveEnabled: Bool, jitter: @escaping @Sendable () -> Double) {
         self.environment = environment
         self.sources = LocalSources(environment: environment)
-        self.managedCredentials = ManagedCodexCredentials(environment: environment)
+        self.codexTokens = CodexTokenStore(environment: environment)
         self.liveEnabled = liveEnabled
         self.jitter = jitter
     }
@@ -52,10 +57,7 @@ public actor UsageService {
     public func setLiveEnabled(_ enabled: Bool) async {
         if enabled, !liveEnabled { retryAgyLookup = true }
         liveEnabled = enabled
-        if !enabled {
-            rejectedNativeTokens.removeAll()
-            await managedCredentials.clear()
-        }
+        if !enabled { rejectedTokens.removeAll() }
     }
 
     /// Coalesced: concurrent callers share one in-flight refresh. Passive files every call; live
@@ -70,7 +72,10 @@ public actor UsageService {
     }
 
     private func performRefresh(userInitiated: Bool) async -> [ServiceUsage] {
-        if userInitiated { codexKeychainRefused = false }
+        if userInitiated {
+            codexKeychainRefused = false
+            await codexTokens.allowKeychainPrompt()
+        }
         if store == nil { store = SnapshotStore(url: environment.snapshotFile).load() }
         let before = store
         async let claude = claudeUsage(userInitiated: userInitiated)
@@ -107,10 +112,45 @@ public actor UsageService {
 
     // MARK: - Codex
 
+    /// A Codex account Tidemark can name while Codex is not using it.
+    private struct KnownCodexAccount {
+        let key: String
+        let workspace: String
+        let user: String?
+        let email: String?
+        /// Tidemark's own sign-in for this account.
+        var signInID: String?
+        /// The access token in CC Switch's store, if that version saves one.
+        var storedToken: String?
+
+        var identity: CodexIdentity? { user.map { CodexIdentity(user: $0, workspace: workspace) } }
+    }
+
+    /// CC Switch's accounts, then the ones only signed in to Tidemark. An account in both is one
+    /// row under CC Switch's key, which keeps its saved reading and position.
+    private func knownCodexAccounts() async -> [KnownCodexAccount] {
+        let signIns = await codexTokens.contents().signIns
+        var known = sources.managedCodexAccounts().map { account in
+            KnownCodexAccount(
+                key: AccountKey.managedCodex(account.localID), workspace: account.chatGPTAccountID,
+                user: account.userIdentity, email: account.email, storedToken: account.accessToken)
+        }
+        for signIn in signIns {
+            if let index = known.firstIndex(where: { $0.identity == signIn.identity }) {
+                known[index].signInID = signIn.id
+            } else {
+                known.append(
+                    KnownCodexAccount(
+                        key: AccountKey.signedInCodex(signIn.id), workspace: signIn.identity.workspace,
+                        user: signIn.identity.user, email: signIn.email, signInID: signIn.id))
+            }
+        }
+        return known
+    }
+
     private func codexUsage(userInitiated: Bool) async -> ServiceUsage {
         codexStore = sources.codexCredentialStore()
-        let managed = sources.managedCodexAccounts()
-        await managedCredentials.retain(Set(managed.map(\.localID)))
+        let known = await knownCodexAccounts()
         var activeID = lastCodexAccountID
         var identity = lastCodexIdentity
         if codexStore == .file {
@@ -126,22 +166,23 @@ public actor UsageService {
             lastCodexIdentity = token.userIdentity
         }
         activeID = activeID ?? sources.managedLiveCodexAccountID()
-        let sameWorkspace = managed.filter { $0.chatGPTAccountID == activeID }
-        let activeManaged =
-            identity.flatMap { user in sameWorkspace.first { $0.userIdentity == user } }
+        let sameWorkspace = known.filter { $0.workspace == activeID }
+        let activeKnown =
+            identity.flatMap { user in sameWorkspace.first { $0.user == user } }
             // A known native user never matches a managed account by workspace alone.
             ?? (identity == nil && sameWorkspace.count == 1 ? sameWorkspace.first : nil)
-        var activeKey = activeManaged?.key ?? AccountKey.codex(activeID)
+        var activeKey = activeKnown?.key ?? AccountKey.codex(activeID)
+        if liveEnabled { await copyActiveCodexToken(known: known) }
 
-        // Old snapshots used workspace keys. Adopt only a unique mapping with a matching email;
+        // Readings saved under a workspace key. Adopt only a unique mapping with a matching email;
         // a workspace-only observation could otherwise belong to an unmanaged user of that workspace.
-        for account in managed {
-            let oldKey = AccountKey.codex(account.chatGPTAccountID)
-            if managed.filter({ $0.chatGPTAccountID == account.chatGPTAccountID }).count == 1,
+        for account in known {
+            let oldKey = AccountKey.codex(account.workspace)
+            if known.filter({ $0.workspace == account.workspace }).count == 1,
                 store?[account.key] == nil, let old = store?[oldKey], let email = old.email,
                 email.caseInsensitiveCompare(account.email ?? "") == .orderedSame,
-                !(activeID == account.chatGPTAccountID && identity != nil && account.userIdentity != nil
-                    && activeManaged?.localID != account.localID)
+                !(activeID == account.workspace && identity != nil && account.user != nil
+                    && activeKnown?.key != account.key)
             {
                 store?[account.key] = old
                 store?[oldKey] = nil
@@ -151,37 +192,84 @@ public actor UsageService {
         var activeIssue: QuotaReadIssue?
         if liveEnabled {
             let reading = await live(
-                accountID: activeKey, userInitiated: userInitiated, managed: activeManaged, nativeAllowed: true)
+                accountID: activeKey, userInitiated: userInitiated, known: activeKnown, isActive: true)
             activeCandidates = reading.candidates
             activeIssue = reading.issue
             // A native credential may be the first source to reveal the workspace.
-            if activeManaged == nil, let resolved = lastCodexAccountID { activeKey = AccountKey.codex(resolved) }
+            if activeKnown == nil, let resolved = lastCodexAccountID { activeKey = AccountKey.codex(resolved) }
         }
         let rollout = sources.codexRollout()
         if let observed = rollout.windows.first?.observedAt,
             observed >= (sources.codexAuthModified() ?? .distantPast),
-            sameWorkspace.count <= 1 || activeManaged != nil
+            sameWorkspace.count <= 1 || activeKnown != nil
         {
             activeCandidates.append(Observation(windows: rollout.windows))
         }
         var accounts = [
             resolve(
-                id: activeKey, service: .codex, email: activeManaged?.email, isActive: true,
+                id: activeKey, service: .codex, email: activeKnown?.email, isActive: true,
                 candidates: activeCandidates, liveIssue: activeIssue, passiveIssue: rollout.issue)
         ]
-        for account in managed where account.localID != activeManaged?.localID {
-            let reading = await live(accountID: account.key, userInitiated: userInitiated, managed: account)
+        for account in known where account.key != activeKnown?.key {
+            let reading = await live(accountID: account.key, userInitiated: userInitiated, known: account)
             accounts.append(
                 resolve(
                     id: account.key, service: .codex, email: account.email, isActive: false,
                     candidates: reading.candidates, liveIssue: reading.issue, passiveIssue: .notObserved))
         }
-        // Accounts removed while a renewal was in flight must disappear in this result too.
-        let remaining = Set(sources.managedCodexAccounts().map(\.key))
+        // Accounts removed while a request was in flight must disappear in this result too.
+        let remaining = Set(await knownCodexAccounts().map(\.key))
         accounts.removeAll { !$0.isActive && !remaining.contains($0.id) }
         let others = accounts.dropFirst().sorted { ($0.email ?? $0.id) < ($1.email ?? $1.id) }
         return ServiceUsage(service: .codex, accounts: [accounts[0]] + others)
     }
+
+    // MARK: - Codex sign-ins and copies
+
+    /// Copies the active account's access token when `auth.json` has changed since the last copy.
+    /// Cheap when it has not, so it can run often enough to notice a brief switch.
+    public func copyChangedCodexToken() async {
+        guard liveEnabled, let modified = sources.codexAuthModified(), modified != copiedAuthDate else { return }
+        copiedAuthDate = modified
+        codexStore = sources.codexCredentialStore()
+        await copyActiveCodexToken(known: knownCodexAccounts())
+    }
+
+    /// Keeps the access token of the account Codex is using, for after the user switches away. Only
+    /// accounts with a row of their own are kept; the refresh token is never copied.
+    private func copyActiveCodexToken(known: [KnownCodexAccount]) async {
+        guard let native = nativeCodexCredential(), let user = native.userIdentity, let workspace = native.accountID,
+            let expiry = native.expiry, !rejectedTokens.contains(native.value)
+        else { return }
+        let identity = CodexIdentity(user: user, workspace: workspace)
+        guard known.contains(where: { $0.identity == identity }) else { return }
+        do { try await codexTokens.copy(native.value, expiry: expiry, for: identity) } catch {
+            // Try again on the next check.
+            copiedAuthDate = nil
+        }
+    }
+
+    public func codexSignIns() async -> [CodexSignedInAccount] { await codexTokens.signedInAccounts() }
+
+    /// Starts a sign-in of Tidemark's own. Show the code, then await `finishCodexSignIn`.
+    public func beginCodexSignIn() async throws -> CodexSignInCode {
+        try await CodexOAuthClient(environment: environment).requestCode()
+    }
+
+    /// Waits until the user approves the code, then saves the sign-in. Cancel the task to stop.
+    public func finishCodexSignIn(_ code: CodexSignInCode) async throws {
+        let client = CodexOAuthClient(environment: environment)
+        while true {
+            if let tokens = try await client.poll(code) {
+                try await codexTokens.add(tokens)
+                return
+            }
+            try await Task.sleep(for: .seconds(code.interval))
+        }
+    }
+
+    /// Deletes Tidemark's tokens for the account. Codex and CC Switch stay signed in.
+    public func signOutOfCodex(_ id: String) async throws { try await codexTokens.remove(id) }
 
     // MARK: - Gemini
 
@@ -259,7 +347,7 @@ public actor UsageService {
 
     private struct AccessToken {
         let value: String
-        let expiry: Date?
+        var expiry: Date?
         var accountID: String?
         var userIdentity: String?
     }
@@ -358,94 +446,142 @@ public actor UsageService {
     }
 
     /// Sends one Codex live request when live usage is on and the account's gate allows;
-    /// otherwise repeats the last outcome for this account.
+    /// otherwise repeats the last outcome for this account. `known` is nil only for a native
+    /// sign-in Tidemark has no other record of.
     private func live(
-        accountID: String, userInitiated: Bool, managed: LocalSources.ManagedCodexAccount? = nil,
-        nativeAllowed: Bool = false
+        accountID: String, userInitiated: Bool, known: KnownCodexAccount?, isActive: Bool = false
     ) async -> LiveReading {
         guard liveEnabled else { return LiveReading(nil) }
         let now = environment.now()
-        guard managed != nil || !codexKeychainRefused,
+        if let failed = failedTokens[accountID], failed != (await availableTokens(known, isActive: isActive)) {
+            failedTokens[accountID] = nil
+            gate.reset(accountID)
+        }
+        guard known != nil || !codexKeychainRefused,
             gate.allows(accountID, now: now, userInitiated: userInitiated)
         else { return LiveReading(lastLive[accountID]) }
-        let (outcome, key) = await request(
-            accountID: accountID, now: now, managed: managed, nativeAllowed: nativeAllowed)
+        let (outcome, key) =
+            if let known {
+                (await request(known, isActive: isActive, now: now), accountID)
+            } else {
+                await requestNative(accountID: accountID, now: now)
+            }
         lastLive[key] = outcome
+        failedTokens[key] = nil
+        if case .failed(let issue) = outcome,
+            [.credentialExpired, .accessDenied, .noCredential, .signedOut].contains(issue)
+        {
+            // Taken after the attempt, so a renewal it made does not count as a change.
+            failedTokens[key] = await availableTokens(known, isActive: isActive)
+        }
         return LiveReading(outcome)
     }
 
-    /// Returns the outcome and the account key it was recorded under: a Codex token can name a
-    /// different account than the caller expected, and its gate and outcome belong to that account.
-    private func request(
-        accountID: String, now: Date, managed: LocalSources.ManagedCodexAccount?, nativeAllowed: Bool
-    ) async -> (LiveOutcome, String) {
-        let credential: CredentialResult
-        var usedNative = false
-        if let managed {
-            if nativeAllowed, let native = nativeCredential(serving: managed, now: now) {
-                credential = .token(native)
-                usedNative = true
-            } else {
-                do {
-                    let token = try await managedCredentials.token(for: managed)
-                    credential = .token(
-                        AccessToken(value: token.value, expiry: token.expiry, accountID: token.workspace))
-                } catch {
-                    let failure = error as? ManagedCredentialError ?? ManagedCredentialError(issue: .requestFailed)
-                    return fail(failure.issue, key: accountID, now: now, retryAfter: failure.retryAfter)
+    /// Every token that could serve the account now, to notice when its owner replaces one.
+    private func availableTokens(_ known: KnownCodexAccount?, isActive: Bool) async -> Set<String> {
+        var tokens: Set<String> = []
+        if isActive || known == nil, let native = nativeCodexCredential() { tokens.insert(native.value) }
+        guard let known else { return tokens }
+        if let stored = known.storedToken { tokens.insert(stored) }
+        let contents = await codexTokens.contents()
+        contents.signIns.filter { $0.id == known.signInID }.forEach { tokens.insert($0.refresh) }
+        contents.copies.filter { $0.identity == known.identity }.forEach { tokens.insert($0.access) }
+        return tokens
+    }
+
+    /// In order of preference: Tidemark's own sign-in, then what Codex and CC Switch hold.
+    private enum TokenOrigin: CaseIterable {
+        case signIn, native, stored, copy
+    }
+
+    /// Tries each token the account has, in order, until one is not rejected as unauthorized.
+    private func request(_ account: KnownCodexAccount, isActive: Bool, now: Date) async -> LiveOutcome {
+        var failure = CodexCredentialError(issue: isActive ? .credentialExpired : .noCredential)
+        var sent = false
+        for origin in TokenOrigin.allCases {
+            var value: String?
+            switch origin {
+            case .native:
+                if isActive { value = nativeCredential(serving: account, now: now)?.value }
+            case .signIn:
+                guard let id = account.signInID else { continue }
+                do { value = try await codexTokens.accessToken(signIn: id, rejected: rejectedTokens) } catch {
+                    failure = error as? CodexCredentialError ?? CodexCredentialError(issue: .requestFailed)
+                    // Without backoff a failing renewal would repeat on every pass.
+                    if failure.issue != .noCredential { sent = true }
                 }
+            case .stored:
+                value = account.storedToken.flatMap { token in
+                    QuotaParser.tokenExpiry(token).map { $0 > now.addingTimeInterval(60) } ?? true ? token : nil
+                }
+            case .copy:
+                value = await codexTokens.contents().copies.first {
+                    $0.identity == account.identity && $0.expiry > now.addingTimeInterval(60)
+                }?.access
             }
-        } else {
-            credential = codexCredential()
+            guard let value, !rejectedTokens.contains(value) else { continue }
+            guard liveEnabled else { return .failed(.requestFailed) }
+            sent = true
+            if let outcome = await send(
+                AccessToken(value: value, accountID: account.workspace), key: account.key, now: now)
+            {
+                return outcome
+            }
         }
-        guard liveEnabled else {
-            await managedCredentials.clear()
-            return (.failed(.requestFailed), accountID)
-        }
+        if sent { return fail(failure.issue, key: account.key, now: now, retryAfter: failure.retryAfter).0 }
+        gate.recordNoRequest(account.key, now: now)
+        return .failed(failure.issue)
+    }
+
+    /// Reads the native sign-in's usage. Returns the outcome and the account key it was recorded
+    /// under: the token can name a different account than the caller expected, and its gate and
+    /// outcome belong to that account.
+    private func requestNative(accountID: String, now: Date) async -> (LiveOutcome, String) {
         let token: AccessToken
-        switch credential {
+        switch codexCredential() {
         case .token(let value): token = value
         case .failed(let issue):
-            if issue == .accessDenied, managed == nil { codexKeychainRefused = true }
+            if issue == .accessDenied { codexKeychainRefused = true }
             return fail(issue, key: accountID, now: now)
         }
         var key = accountID
-        if managed == nil, let resolved = token.accountID {
+        if let resolved = token.accountID {
             lastCodexAccountID = resolved
             lastCodexIdentity = token.userIdentity
             key = AccountKey.codex(resolved)
         }
         if let expiry = token.expiry, expiry <= now.addingTimeInterval(60) {
-            gate.recordExpiredCredential(key, now: now)
+            gate.recordNoRequest(key, now: now)
             return (.failed(.credentialExpired), key)
         }
+        return (await send(token, key: key, now: now) ?? fail(.accessDenied, key: key, now: now).0, key)
+    }
+
+    /// Nil when the token was rejected as unauthorized; the caller may have another.
+    private func send(_ token: AccessToken, key: String, now: Date) async -> LiveOutcome? {
         let data: Data
         let response: HTTPURLResponse
         do {
             (data, response) = try await environment.transport.data(for: Self.usageRequest(token: token))
         } catch {
-            return fail(error is UsageProxyError ? .proxyUnavailable : .requestFailed, key: key, now: now)
+            return fail(error is UsageProxyError ? .proxyUnavailable : .requestFailed, key: key, now: now).0
         }
         switch response.statusCode {
         case 200..<300:
             guard let observation = observation(data: data), !observation.windows.isEmpty
-            else { return fail(.requestFailed, key: key, now: now) }
+            else { return fail(.requestFailed, key: key, now: now).0 }
             gate.recordSuccess(key, now: now)
-            return (.observed(observation), key)
-        case 401, 403:
-            if let managed {
-                if usedNative {
-                    rejectedNativeTokens[managed.localID] = token.value
-                } else {
-                    await managedCredentials.invalidate(managed.localID)
-                }
-            }
-            return fail(.accessDenied, key: key, now: now)
+            return .observed(observation)
+        case 401:
+            rejectedTokens.insert(token.value)
+            return nil
+        case 403:
+            return fail(.accessDenied, key: key, now: now).0
         case 429:
             let retry = LiveRequestGate.retryAfter(response.value(forHTTPHeaderField: "Retry-After"), now: now)
-            return fail(.rateLimited, key: key, now: now, retryAfter: retry)
+            return fail(.rateLimited, key: key, now: now, retryAfter: retry).0
         default:
-            return fail(.requestFailed, key: key, now: now)
+            return fail(.requestFailed, key: key, now: now).0
         }
     }
 
@@ -488,14 +624,12 @@ public actor UsageService {
         }
     }
 
-    /// The native sign-in when it may serve `managed`. A known native user never serves a managed
-    /// account whose user is unknown or different.
-    private func nativeCredential(serving managed: LocalSources.ManagedCodexAccount, now: Date) -> AccessToken? {
+    /// The native sign-in when it may serve `account`. A known native user never serves an account
+    /// whose user is unknown or different.
+    private func nativeCredential(serving account: KnownCodexAccount, now: Date) -> AccessToken? {
         guard let native = nativeCodexCredential(),
-            native.accountID == managed.chatGPTAccountID,
-            native.userIdentity == managed.userIdentity,
-            native.expiry.map({ $0 > now.addingTimeInterval(60) }) ?? true,
-            rejectedNativeTokens[managed.localID] != native.value
+            native.accountID == account.workspace, native.userIdentity == account.user,
+            native.expiry.map({ $0 > now.addingTimeInterval(60) }) ?? true
         else { return nil }
         return native
     }

@@ -46,7 +46,9 @@ struct LocalSources {
 
     /// The optional statusline tap, which reports what the running Claude Code last learned.
     func claudeStatusline() -> [QuotaWindow] {
-        guard let data = try? Self.bounded(environment.claudeStatuslineFile, maximumBytes: 1024 * 1024) else { return [] }
+        guard let data = try? Self.bounded(environment.claudeStatuslineFile, maximumBytes: 1024 * 1024) else {
+            return []
+        }
         return QuotaParser.claudeStatusline(data)
     }
 
@@ -144,8 +146,8 @@ struct LocalSources {
         let chatGPTAccountID: String
         let email: String?
         let userIdentity: String?
-
-        var key: String { AccountKey.managedCodex(localID) }
+        /// CC Switch 4.0.60 saves no access token; a proposed version (PR 10410) does.
+        let accessToken: String?
     }
 
     /// CC Switch's managed Codex account identities.
@@ -155,6 +157,7 @@ struct LocalSources {
                 let chatgptAccountId: String?
                 let email: String?
                 let idToken: String?
+                let accessToken: String?
             }
             let accounts: [String: Account]?
         }
@@ -167,14 +170,17 @@ struct LocalSources {
             guard !localID.isEmpty, let id = account.chatgptAccountId, !id.isEmpty else { return nil }
             return ManagedCodexAccount(
                 localID: localID, chatGPTAccountID: id, email: account.email,
-                userIdentity: account.idToken.flatMap(QuotaParser.tokenIdentity))
+                userIdentity: account.idToken.flatMap(QuotaParser.tokenIdentity),
+                accessToken: account.accessToken.nonEmpty)
         }.sorted { $0.localID < $1.localID }
     }
 
     /// The account CC Switch last made live for Codex, from its identity marker (no secrets).
     func managedLiveCodexAccountID() -> String? {
         struct Marker: Decodable { let chatgpt_account_id: String? }
-        guard let data = try? Self.bounded(environment.ccSwitchLiveCodexMarker, maximumBytes: 64 * 1024) else { return nil }
+        guard let data = try? Self.bounded(environment.ccSwitchLiveCodexMarker, maximumBytes: 64 * 1024) else {
+            return nil
+        }
         return (try? JSONDecoder().decode(Marker.self, from: data))?.chatgpt_account_id
     }
 

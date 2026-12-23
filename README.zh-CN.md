@@ -37,11 +37,13 @@ Tidemark平时是屏幕边缘的一小块玻璃标签。鼠标悬停时浮现带
 
 ## 数据与隐私
 
-Tidemark读取`~/.claude`、`~/.codex`和`~/.cc-switch`，除下述例外，不会修改它们。默认不发起任何网络请求。
+Tidemark读取`~/.claude`、`~/.codex`和`~/.cc-switch`，不会修改它们。默认不发起任何网络请求。
 
-**Live Usage**（默认关闭）会使用你已有的登录凭据，向Claude和Codex查询当前额度。开启后，Tidemark可能会续期CC Switch托管的Codex账户，并把轮换后的令牌写回`codex_oauth_auth.json`。关闭后仅使用本地读数。
+**Live Usage**（默认关闭）会使用你已有的登录凭据，向Claude和Codex查询当前额度。关闭后仅使用本地读数。
 
-使用历史和额外的Codex账户需要CC Switch。Claude Code和当前Codex账户的额度不依赖CC Switch。
+对于当前未使用的Codex账户，可在Settings > Accounts中登录，之后Tidemark会自行更新其额度。未登录时，Tidemark会保存Codex所用访问令牌的副本，自签发起约10天内有效。两者都存放在钥匙串中；Tidemark不会续期或修改Codex和CC Switch的登录凭据。
+
+使用历史需要CC Switch。Claude Code和当前Codex账户的额度不依赖CC Switch。
 
 ## 构建
 

@@ -86,11 +86,14 @@ enum QuotaText {
         case .credentialExpired:
             switch service {
             case .claude: String(localized: "Sign-in expired. Open Claude Code to renew it.")
-            case .codex: String(localized: "Sign-in expired. Sign in again in CC Switch or Codex.")
+            case .codex:
+                String(localized: "Sign-in expired. Use this account in Codex, or sign in under Settings > Accounts.")
             case .gemini: String(localized: "Sign-in expired. Open Antigravity CLI to renew it.")
             }
-        case .credentialChanged: String(localized: "Sign-in changed or is being renewed. Tidemark will retry.")
-        case .credentialSaveFailed: String(localized: "Couldn't save the renewed sign-in. Check CC Switch.")
+        case .noCredential:
+            String(localized: "Switch to this account once, or sign in under Settings > Accounts.")
+        case .credentialChanged: String(localized: "The sign-in is being renewed. Tidemark will retry.")
+        case .credentialSaveFailed: String(localized: "Couldn't save the renewed sign-in. Check Keychain access.")
         case .accessDenied: String(localized: "Access was denied")
         case .rateLimited: String(localized: "Rate limited. Tidemark will retry later.")
         case .cliUnavailable:

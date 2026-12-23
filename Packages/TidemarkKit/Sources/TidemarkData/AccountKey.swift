@@ -27,6 +27,11 @@ enum AccountKey {
         "codex:managed:\(localID)"
     }
 
+    /// `codex:tidemark:<id>`, an account signed in to Tidemark that CC Switch does not manage.
+    static func signedInCodex(_ id: String) -> String {
+        "codex:tidemark:\(id)"
+    }
+
     /// `gemini:local`: `agy -p /usage` names no account.
     static let gemini = "gemini:local"
 }

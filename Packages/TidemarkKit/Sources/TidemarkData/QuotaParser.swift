@@ -124,6 +124,10 @@ enum QuotaParser {
             .compactMap { $0 as? String }.first { !$0.isEmpty }
     }
 
+    static func tokenEmail(_ token: String) -> String? {
+        (tokenClaims(token)?["email"] as? String).nonEmpty
+    }
+
     static func tokenWorkspace(_ token: String) -> String? {
         let auth = tokenClaims(token)?["https://api.openai.com/auth"] as? [String: Any]
         return auth?["chatgpt_account_id"] as? String

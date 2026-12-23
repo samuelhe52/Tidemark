@@ -12,7 +12,7 @@
   - `TidemarkAppearance`: skins and rendering. A skin never moves windows, reads credentials, or changes usage data.
   - `TidemarkData`: quota and usage sources, normalization, freshness. No AppKit or SwiftUI imports.
 - The dashboard is shared and not skinnable.
-- Read other tools' stores (`~/.cc-switch`, `~/.claude`, `~/.codex`) read-only except for the authorized CC Switch managed Codex OAuth flow: with Live Usage enabled, Tidemark may renew those accounts and write rotated credentials back to `codex_oauth_auth.json`. Preserve unrelated fields and accounts, reject detectable stale generations, and never claim that Tidemark's locks coordinate with the CC Switch desktop process. Claude credentials and native Codex auth remain read-only.
+- Read other tools' stores (`~/.cc-switch`, `~/.claude`, `~/.codex`, and their Keychain items) strictly read-only, and never spend a refresh token found there: renewing one signs its owner out. Tidemark renews only its own Codex sign-ins, kept in its own Keychain item. See [011](docs-ai/011-codex-token-ownership/000-plan.md).
 
 ## Workflow
 

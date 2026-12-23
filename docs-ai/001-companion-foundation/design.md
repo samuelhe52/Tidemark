@@ -197,21 +197,16 @@ credentials. Live sources are an opt-in setting.
 | Claude | Live, opt-in | Run `claude -p /usage` with CC Switch's isolation flags, then reread `~/.claude.json`; the cache counts only when its `accountUuid` is the signed-in account and it is under 60 s old. A cache that young is used without a run, since Claude Code would not rewrite it. Tidemark reads no Claude credential. See [008](../008-claude-usage-via-cli/000-plan.md). |
 | Gemini | Live, opt-in | Run `agy -p /usage --output-format json --log-file /dev/null --print-timeout 40s` and parse `command.data.groups[].buckets[]` from bounded stdout (`gemini-5h`, `gemini-weekly`, `3p-5h`, `3p-weekly`). Shown only when `agy` is installed or a reading is stored; no passive source. Tidemark reads no Google or Antigravity credential. See [010](../010-gemini-plan-quota/000-plan.md). |
 | Codex | Live, opt-in | The store `cli_auth_credentials_store` in `$CODEX_HOME/config.toml` names: `auth.json` (default `file`), Keychain item `Codex Auth`, account `cli\|<first 16 hex of SHA-256(codex home)>` (`keyring`), or both (`auto`); `https://chatgpt.com/backend-api/wham/usage` with `ChatGPT-Account-Id` (the upstream workspace ID) and `User-Agent: codex-cli` |
-| Codex managed accounts | Live, opt-in | CC Switch's `~/.cc-switch/codex_oauth_auth.json` v2; reuse each account's refresh token to obtain an access token and query `wham/usage`, independently of the active provider. See [003](../003-direct-multi-account-quota/000-plan.md). |
+| Codex accounts not in use | Live, opt-in | The same request with Tidemark's own sign-in, or a copy of the access token Codex used while the account was active. CC Switch's `~/.cc-switch/codex_oauth_auth.json` v2 names the accounts. See [011](../011-codex-token-ownership/000-plan.md). |
 
 - Managed Codex accounts use their CC Switch local account IDs, so users in the
-  same workspace remain distinct. The maintainer authorized reuse and renewal on
-  2026-11-03. Tidemark caches access tokens only in memory and saves rotated refresh
-  and ID tokens back to CC Switch, preserving unrelated fields and accounts.
-  Native Codex auth and Claude credentials remain read-only.
-- Tidemark rereads credentials before renewing and before saving, rejects detected
-  generation changes, and locks its own renewal processes. The unmodified CC Switch
-  desktop does not honor that lock and can retain a consumed refresh token in memory.
-  Reuse therefore does not guarantee safe concurrent desktop refresh. An unsaved
-  rotation is retained in memory for write-back retry; exiting before it is saved
-  can still lose that rotation.
-- Expired native access tokens are never sent. Managed Codex accounts can renew
-  them; rejected renewals report `credentialExpired`. Claude Code renews its own
+  same workspace remain distinct. Accounts signed in only to Tidemark have their own IDs.
+- Tidemark never renews or writes the sign-ins of Codex or CC Switch: a refresh token
+  works once, so spending a shared one signs its owner out. It renews only its own
+  sign-ins, which it keeps with the copied access tokens in one Keychain item.
+- Expired access tokens are never sent. An expired or rejected sign-in reports
+  `credentialExpired`; an unused account without a token reports `noCredential`. New
+  tokens for an account end the wait after a sign-in failure. Claude Code renews its own
   token during the `/usage` run; a missing `claude` reports `cliUnavailable`, and a
   run that did not refresh the cache reports `requestFailed`.
 - Live requests are gated per account: at most every 5 minutes automatically, 20 s
@@ -227,7 +222,7 @@ every request and with no bypass list. Otherwise it takes proxy variables (`<sch
 from Tidemark's own environment when it names a proxy, otherwise from the user's
 interactive login shell (cached for five minutes), then falls back to the current
 macOS proxy settings. CC Switch's configuration is not read for routing. Codex quota
-and managed OAuth renewal share a URLSession transport with proxy failover disabled.
+and Tidemark's Codex sign-ins share a URLSession transport with proxy failover disabled.
 Explicit bypasses go direct. A malformed proxy reports a proxy issue rather than
 going direct. Claude Code receives HTTP(S) proxy variables. It skips a SOCKS variable
 for the next source. A SOCKS-only or PAC system route reports a proxy issue. `agy`
@@ -442,7 +437,7 @@ struct QuotaWindow: Codable {
 ## 6. Out of scope
 
 - Tidemark never writes CC Switch's database or switches providers, and never
-  writes `~/.codex/auth.json`, `~/.claude`, `~/.gemini`, or Keychain items. With Live Usage on,
+  writes `~/.codex/auth.json`, `~/.claude`, `~/.gemini`, or another app's Keychain items. With Live Usage on,
   the Claude Code or `agy` CLI it runs may renew its own token and rewrite its own files.
 - No agent activity tracking in the first version; the orb does not show "working".
 - No orb mood (quota pressure shown through motion and color), and no pace

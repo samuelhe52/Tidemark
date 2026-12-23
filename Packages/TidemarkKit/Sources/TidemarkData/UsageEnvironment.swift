@@ -8,10 +8,12 @@
 import Foundation
 import Security
 
-/// Reads generic-password items. Tidemark never adds, changes or deletes one.
+/// Generic-password items. Tidemark writes only its own; Codex's and Claude Code's are read-only.
 public protocol CredentialStore: Sendable {
     /// Returns the item's data, or nil when it does not exist. Throws when access is denied or cancelled.
     func genericPassword(service: String, account: String?) throws -> Data?
+    /// Adds or replaces the item.
+    func setGenericPassword(_ data: Data, service: String, account: String) throws
 }
 
 public protocol HTTPTransport: Sendable {
@@ -71,15 +73,15 @@ public struct UsageEnvironment: Sendable {
     }
 }
 
-/// Every file Tidemark reads or writes. Only `ccSwitchOAuthStore` and Tidemark's own files are
-/// ever written; see the store rules in CLAUDE.md.
+/// Every file Tidemark reads or writes. Only files under `supportDirectory` are ever written.
 extension UsageEnvironment {
     /// Claude Code's state: the signed-in account and its usage cache.
     var claudeStateFile: URL { home.appending(path: ".claude.json") }
     var codexSessionsDirectory: URL { codexHome.appending(path: "sessions") }
     var codexAuthFile: URL { codexHome.appending(path: "auth.json") }
     var codexConfigFile: URL { codexHome.appending(path: "config.toml") }
-    /// CC Switch's managed Codex OAuth accounts; written back only with rotated credentials.
+    /// CC Switch's managed Codex OAuth accounts. CC Switch overwrites it from memory, so a write here is lost
+    /// and a renewal signs the account out.
     var ccSwitchOAuthStore: URL { ccSwitchHome.appending(path: "codex_oauth_auth.json") }
     /// The account CC Switch last made live for Codex, without secrets.
     var ccSwitchLiveCodexMarker: URL { ccSwitchHome.appending(path: "codex_managed_oauth_live_auth.json") }
@@ -87,7 +89,7 @@ extension UsageEnvironment {
     /// The optional statusline tap.
     var claudeStatuslineFile: URL { supportDirectory.appending(path: "claude-rate-limits.json") }
     var snapshotFile: URL { supportDirectory.appending(path: "usage-snapshots.json") }
-    var renewalLockFile: URL { supportDirectory.appending(path: "managed-codex-renewal.lock") }
+    var codexTokenLockFile: URL { supportDirectory.appending(path: "codex-tokens.lock") }
 }
 
 struct CredentialAccessError: Error {
@@ -110,6 +112,22 @@ struct KeychainCredentialStore: CredentialStore {
         case errSecItemNotFound: return nil
         default: throw CredentialAccessError(status: status)
         }
+    }
+
+    func setGenericPassword(_ data: Data, service: String, account: String) throws {
+        let item: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account
+        ]
+        var status = SecItemUpdate(item as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+        if status == errSecItemNotFound {
+            let new = item.merging([
+                kSecValueData as String: data, kSecAttrLabel as String: "Tidemark Codex Sign-ins"
+            ]) { $1 }
+            status = SecItemAdd(new as CFDictionary, nil)
+        }
+        guard status == errSecSuccess else { throw CredentialAccessError(status: status) }
     }
 }
 

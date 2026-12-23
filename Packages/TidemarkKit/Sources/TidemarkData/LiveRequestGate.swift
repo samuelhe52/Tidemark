@@ -34,13 +34,15 @@ struct LiveRequestGate {
         return now.timeIntervalSince(entry.lastAttempt) >= interval
     }
 
+    /// Forgets the account's history, so its next request may go out at once.
+    mutating func reset(_ key: String) { entries[key] = nil }
+
     mutating func recordSuccess(_ key: String, now: Date) {
         entries[key] = Entry(lastAttempt: now, notBefore: now, failures: 0)
     }
 
-    /// A locally expired credential sent no request; retry on the normal schedule so a
-    /// credential renewed by its owner can be picked up without network-error backoff.
-    mutating func recordExpiredCredential(_ key: String, now: Date) {
+    /// No usable credential, so no request was sent: retry on the normal schedule, without backoff.
+    mutating func recordNoRequest(_ key: String, now: Date) {
         entries[key] = Entry(lastAttempt: now, notBefore: now, failures: 0)
     }
 

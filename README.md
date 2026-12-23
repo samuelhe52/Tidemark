@@ -37,11 +37,13 @@ Download the latest `.dmg` from [Releases](../../releases/latest) and drag Tidem
 
 ## Data and privacy
 
-Tidemark reads `~/.claude`, `~/.codex`, and `~/.cc-switch` and never changes them, with one exception below. By default it makes no network requests.
+Tidemark reads `~/.claude`, `~/.codex`, and `~/.cc-switch` and never changes them. By default it makes no network requests.
 
-**Live Usage** (off by default) asks Claude and Codex for current quota using the sign-ins you already have. With it on, Tidemark may renew your CC Switch managed Codex accounts and save the rotated tokens back to `codex_oauth_auth.json`. Turn it off to use local readings only.
+**Live Usage** (off by default) asks Claude and Codex for current quota using the sign-ins you already have. Turn it off to use local readings only.
 
-Usage history and extra Codex accounts need CC Switch. Quota for Claude Code and your active Codex account also works without it.
+For Codex accounts you aren't using, sign in under Settings > Accounts and Tidemark keeps their quota current on its own. Otherwise it saves a copy of the access token Codex uses, which works for about 10 days after it was issued. Both stay in your Keychain, and Tidemark never renews or changes the sign-ins of Codex or CC Switch.
+
+Usage history needs CC Switch. Quota for Claude Code and your active Codex account also works without it.
 
 ## Build
 

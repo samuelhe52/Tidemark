@@ -2,7 +2,7 @@
 
 | Field | Value |
 | --- | --- |
-| Status | Implemented — see [001-action.md](001-action.md); shared desktop refresh race remains |
+| Status | Implemented — see [001-action.md](001-action.md); credential reuse superseded by [011](../011-codex-token-ownership/000-plan.md) |
 | Anchor date | 2026-11-03 |
 | Origin | Maintainer requested direct multi-account quota queries using CC Switch CLI as an implementation reference, rather than a runtime dependency. |
 | Related | [002 live quota](../002-live-quota-native-surface/000-plan.md), [design contract](../001-companion-foundation/design.md) |
@@ -58,6 +58,8 @@ insufficient for account discovery and persistence.
 
 ### Credential ownership decision
 
+Superseded by [011](../011-codex-token-ownership/000-plan.md): the accepted race signed both apps out.
+
 On 2026-11-03 the maintainer selected reuse: "yes, reuse. reference cc switch
 cli's approach while doing so." This authorizes managed Codex token rotation and
 write-back to CC Switch's OAuth store. `AGENTS.md` records this scoped exception;
@@ -111,3 +113,5 @@ when Live Usage is disabled.
 
 - Updated 2026-11-03: User-controlled dashboard account visibility — see
   [002-account-visibility.md](002-account-visibility.md).
+- Updated 2026-12-23: Tidemark no longer renews or writes CC Switch's sign-ins — see
+  [011](../011-codex-token-ownership/000-plan.md).

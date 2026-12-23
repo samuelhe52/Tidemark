@@ -158,7 +158,7 @@ struct UsageSettingsView: View {
                 Toggle("Live usage", isOn: $settings.liveUsageEnabled)
             } footer: {
                 Text(
-                    "Fetch current quotas using existing sign-ins. For Claude and Gemini, Tidemark runs Claude Code and agy in the background every few minutes. Managed CC Switch Codex sign-ins may be renewed and saved. When off, Tidemark uses local readings."
+                    "Fetch current quotas using existing sign-ins and the Codex accounts you sign in to under Accounts. For Claude and Gemini, Tidemark runs Claude Code and agy in the background every few minutes. When off, Tidemark uses local readings."
                 )
             }
             Section {
@@ -297,6 +297,7 @@ struct RequestLogSettingsView: View {
 
 struct AccountsSettingsView: View {
     @Bindable var settings: SettingsStore
+    let codex: CodexSignInModel
     @State private var dropTargetID: String?
 
     private var summaryServices: [QuotaService] {
@@ -304,7 +305,8 @@ struct AccountsSettingsView: View {
     }
 
     var body: some View {
-        SettingsPane(height: 460) {
+        SettingsPane(height: 560) {
+            CodexSignInSection(codex: codex)
             Section {
                 if summaryServices.isEmpty {
                     Text("Accounts appear after usage has been read.").foregroundStyle(.secondary)
@@ -332,6 +334,7 @@ struct AccountsSettingsView: View {
                 Text("Drag to reorder. Unchecked accounts are hidden from the dashboard.")
             }
         }
+        .task { await codex.reload() }
     }
 
     private func summaryPicker(_ service: QuotaService) -> some View {
@@ -436,6 +439,51 @@ struct AccountsSettingsView: View {
     }
 }
 
+fileprivate struct CodexSignInSection: View {
+    let codex: CodexSignInModel
+
+    var body: some View {
+        Section {
+            ForEach(codex.accounts) { account in
+                LabeledContent {
+                    Button("Sign Out") { codex.signOut(account) }
+                } label: {
+                    if let email = account.email { Text(verbatim: email) } else { Text("Signed-in account") }
+                    if account.isExpired { Text("Sign-in expired. Sign in again.") }
+                }
+            }
+            switch codex.phase {
+            case .idle:
+                Button("Sign In to a Codex Account…") { codex.signIn() }
+            case .requestingCode:
+                LabeledContent("Requesting a code…") { Button("Cancel") { codex.cancel() } }
+            case .waiting(let code):
+                LabeledContent {
+                    Text(verbatim: code.userCode)
+                        .font(.title3.monospaced().bold())
+                        .textSelection(.enabled)
+                } label: {
+                    Text("Enter this code on OpenAI's page")
+                    Text("Check that your browser is signed in to the account you want to add.")
+                }
+                HStack {
+                    Button("Copy Code and Open Page") { codex.copyCodeAndOpenPage(code) }
+                    Spacer()
+                    ProgressView().controlSize(.small)
+                    Button("Cancel") { codex.cancel() }
+                }
+            }
+            if let error = codex.error { Text(error).foregroundStyle(.red).font(.callout) }
+        } header: {
+            Text("Codex Sign-ins")
+        } footer: {
+            Text(
+                "Tidemark keeps these sign-ins in your Keychain and renews them itself, separately from Codex and CC Switch. Without one, an account stays current for about 10 days after you last switch to it. Requires Live usage."
+            )
+        }
+    }
+}
+
 struct ShortcutRecorder: NSViewRepresentable {
     let shortcut: GlobalShortcut
 
@@ -520,7 +568,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private let shortcut: GlobalShortcut
     private let login: LoginItemSettings
 
-    init(settings: SettingsStore, shortcut: GlobalShortcut, resetPosition: @escaping () -> Void) {
+    init(
+        settings: SettingsStore, shortcut: GlobalShortcut, codexSignIns: CodexSignInModel,
+        resetPosition: @escaping () -> Void
+    ) {
         self.shortcut = shortcut
         let login = LoginItemSettings()
         self.login = login
@@ -537,7 +588,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             ),
             (String(localized: "Usage"), "chart.pie", AnyView(UsageSettingsView(settings: settings))),
             (String(localized: "Request Logs"), "tablecells", AnyView(RequestLogSettingsView(settings: settings))),
-            (String(localized: "Accounts"), "person.crop.circle", AnyView(AccountsSettingsView(settings: settings)))
+            (
+                String(localized: "Accounts"), "person.crop.circle",
+                AnyView(AccountsSettingsView(settings: settings, codex: codexSignIns))
+            )
         ] {
             let host = NSHostingController(rootView: view)
             host.sizingOptions = .preferredContentSize
