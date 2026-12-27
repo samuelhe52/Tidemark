@@ -50,6 +50,7 @@ Usage history needs CC Switch. Quota for Claude Code and your active Codex accou
 ```sh
 make build   # build the app
 make run     # build and relaunch
+make install # build Release, install to /Applications, and launch
 make test    # run engine and data tests
 make dmg     # signed, notarized DMG in build/release
 make release VERSION=x.y.z   # build and publish a GitHub release

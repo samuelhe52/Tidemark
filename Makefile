@@ -7,6 +7,8 @@ APP_NAME ?= Tidemark
 CONFIGURATION ?= Debug
 DESTINATION ?= platform=macOS
 KIT_PATH ?= Packages/TidemarkKit
+INSTALL_DIR ?= /Applications
+INSTALL_SIGNING_IDENTITY ?= Developer ID Application
 APP_PATH = $(shell xcodebuild -quiet -project $(PROJECT) -scheme $(SCHEME) -configuration $(CONFIGURATION) -destination "$(DESTINATION)" -showBuildSettings -json | /usr/bin/python3 -c 'import json, sys; data = json.load(sys.stdin); item = next(entry for entry in data if entry.get("target") == "$(APP_NAME)"); settings = item["buildSettings"]; print(settings["TARGET_BUILD_DIR"] + "/" + settings["FULL_PRODUCT_NAME"])')
 
 # Build and Run
@@ -32,6 +34,33 @@ launch: ## Relaunch the last built app, without building
 	[ -z "$$newer" ] || echo "Warning: sources are newer than the built app, e.g. $$newer"; \
 	pkill -f "$$app_path/Contents/MacOS/" && sleep 1; \
 	open -n "$$app_path"
+
+.PHONY: install
+install: override CONFIGURATION := Release
+install: build ## Build the Release app, install it in /Applications, and launch it
+	@set -eu; \
+	app_path="$(APP_PATH)"; destination="$(INSTALL_DIR)/$(APP_NAME).app"; \
+	staging=$$(mktemp -d "$(INSTALL_DIR)/.tidemark-install.XXXXXX"); \
+	trap 'status=$$?; if [ "$$status" -ne 0 ] && [ -e "$$staging/previous.app" ]; then echo "Previous app retained at $$staging/previous.app" >&2; else rm -rf "$$staging"; fi' EXIT; \
+	ditto "$$app_path" "$$staging/$(APP_NAME).app"; \
+	codesign --force --sign "$(INSTALL_SIGNING_IDENTITY)" --options runtime --timestamp=none "$$staging/$(APP_NAME).app"; \
+	codesign --verify --deep --strict "$$staging/$(APP_NAME).app"; \
+	if [ -e "$$destination" ]; then \
+		requirement=$$(codesign -d -r- "$$destination" 2>&1 | sed -n 's/^designated => //p'); \
+		[ -n "$$requirement" ] || { echo "Cannot determine installed app's signing identity."; exit 1; }; \
+		codesign --verify -R="$$requirement" "$$staging/$(APP_NAME).app" || { echo "Signing identity changed; refusing to replace the installed app."; exit 1; }; \
+		pkill -fx "$$destination/Contents/MacOS/$(APP_NAME)" || true; \
+		count=0; while pgrep -fx "$$destination/Contents/MacOS/$(APP_NAME)" >/dev/null; do \
+			[ "$$count" -lt 15 ] || { echo "Installed app did not quit."; exit 1; }; \
+			sleep 1; count=$$((count + 1)); \
+		done; \
+		mv "$$destination" "$$staging/previous.app"; \
+	fi; \
+	if ! mv "$$staging/$(APP_NAME).app" "$$destination"; then \
+		[ ! -e "$$staging/previous.app" ] || mv "$$staging/previous.app" "$$destination"; \
+		exit 1; \
+	fi; \
+	open "$$destination"
 
 .PHONY: test
 test: ## Run the engine and data package tests

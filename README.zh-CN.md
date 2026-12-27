@@ -50,6 +50,7 @@ Tidemark读取`~/.claude`、`~/.codex`和`~/.cc-switch`，不会修改它们。�
 ```sh
 make build   # 构建应用
 make run     # 构建并重新启动
+make install # 构建Release版本，安装到/Applications并启动
 make test    # 运行引擎和数据测试
 make dmg     # 签名并公证的DMG，输出到build/release
 make release VERSION=x.y.z   # 构建并发布GitHub release
