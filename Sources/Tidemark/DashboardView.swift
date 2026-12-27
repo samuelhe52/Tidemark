@@ -66,7 +66,6 @@ final class DashboardView: NSView {
         case service(String)
         case account(String)
         case windows(String, [String])
-        case pace(String)
         case status(String)
         case hidden(String)
         case requestLogs
@@ -91,16 +90,25 @@ final class DashboardView: NSView {
         let remaining: Double?
         let percentageStyle: QuotaPercentageStyle
         let status: String
+        let warning: Warning?
         let description: String
+
+        struct Warning: Hashable {
+            let pace: QuotaPace
+            let time: String
+        }
 
         /// What changes the tile visibly enough to fade it: not the countdown or the description.
         struct Motion: Hashable {
             let name: String
             let remaining: Double?
             let percentageStyle: QuotaPercentageStyle
+            let pace: QuotaPace?
         }
 
-        var motion: Motion { Motion(name: name, remaining: remaining, percentageStyle: percentageStyle) }
+        var motion: Motion {
+            Motion(name: name, remaining: remaining, percentageStyle: percentageStyle, pace: warning?.pace)
+        }
     }
 
     init(settings: SettingsStore) {
@@ -325,40 +333,27 @@ final class DashboardView: NSView {
         _ service: ServiceUsage, sectionID: String, multipleAccounts: Bool, now: Date, previous: [RowID: ContentRow]
     ) {
         let single = multipleAccounts ? nil : service.accounts.first
-        let singleVisible = single
         let name = QuotaText.serviceName(service.service)
-        let planName = QuotaText.plan(singleVisible?.plan) ?? ""
-        let singlePace = single.flatMap { QuotaText.paceWarning($0, style: preferences.resetTimeStyle, now: now) }
+        let planName = QuotaText.plan(single?.plan) ?? ""
         append(
             .service(sectionID),
-            state: [name, planName, singleVisible?.id ?? "", singleVisible?.email ?? ""],
-            spacingAfter: singlePace != nil ? 0 : multipleAccounts || single?.windows.isEmpty == false ? 6 : nil,
+            state: [name, planName, single?.id ?? "", single?.email ?? ""],
+            spacingAfter: multipleAccounts || single?.windows.isEmpty == false ? 6 : nil,
             previous: previous
         ) {
             let title = Self.label(name, size: 13, weight: .semibold)
             let plan = Self.label(planName, size: 11, color: .secondaryLabelColor)
-            let row = Self.row(title, singleVisible.map { accountControls($0, detail: plan) } ?? plan)
-            if singleVisible != nil { row.alignment = .centerY }
+            let row = Self.row(title, single.map { accountControls($0, detail: plan) } ?? plan)
+            if single != nil { row.alignment = .centerY }
             return row
         }
         for account in service.accounts {
-            let pace =
-                single == nil ? QuotaText.paceWarning(account, style: preferences.resetTimeStyle, now: now) : singlePace
-            if single == nil {
+            if multipleAccounts {
                 append(
                     .account(account.id), state: [account.email ?? "", account.plan ?? "", String(account.isActive)],
-                    spacingAfter: pace != nil ? 0 : account.windows.isEmpty ? nil : 6,
+                    spacingAfter: account.windows.isEmpty ? nil : 6,
                     previous: previous
                 ) { accountHeader(account) }
-            }
-            if let pace {
-                append(.pace(account.id), state: pace, spacingAfter: 6, previous: previous) {
-                    let label = CompanionLabel(wrappingLabelWithString: pace)
-                    label.font = .systemFont(ofSize: 10, weight: .medium)
-                    label.textColor = .systemOrange
-                    Self.describe(label, pace)
-                    return label
-                }
             }
             if account.service == .gemini, !account.windows.isEmpty {
                 let presentations = account.windows.map { windowPresentation($0, now: now) }
@@ -378,11 +373,19 @@ final class DashboardView: NSView {
                         .windows(account.id, windows.map(\.id)), state: presentations,
                         motionState: presentations.map(\.motion), previous: previous
                     ) {
-                        let row = NSStackView(views: presentations.map { windowTile($0) })
-                        row.distribution = .fillEqually
-                        row.alignment = .top
-                        row.spacing = 8
-                        if windows.count == 1 { row.addArrangedSubview(NSView()) }
+                        let tiles = presentations.map { windowTile($0) }
+                        let row = NSStackView(views: tiles)
+                        // A long localized timestamp gets the full row rather than a clipped clock.
+                        if tiles.count == 2 && tiles.allSatisfy({ $0.fittingSize.width <= Self.tileWidth }) {
+                            row.distribution = .fillEqually
+                            row.alignment = .top
+                            row.spacing = Self.tileSpacing
+                        } else {
+                            row.orientation = .vertical
+                            row.alignment = .leading
+                            row.spacing = 12
+                            Self.fill(row)
+                        }
                         return row
                     }
                 }
@@ -507,6 +510,8 @@ final class DashboardView: NSView {
         let name = QuotaText.windowName(window)
         let status: String
         let detail: String
+        var warning: WindowPresentation.Warning?
+        var forecast = ""
         switch window.freshness(at: now) {
         case .expired:
             status = String(localized: "Reset passed · \(QuotaText.age(window.observedAt, now: now))")
@@ -531,33 +536,49 @@ final class DashboardView: NSView {
             status =
                 window.resetsAt.map { QuotaText.resetTime($0, style: preferences.resetTimeStyle, now: now) }
                 ?? ""
-            detail = status
+            detail =
+                window.resetsAt.map {
+                    String(localized: "Resets \($0.formatted(date: .abbreviated, time: .shortened))")
+                } ?? ""
+            if let (pace, exhaustion) = window.paceWarning(at: now) {
+                warning = .init(
+                    pace: pace, time: QuotaText.exhaustionTime(exhaustion, style: preferences.resetTimeStyle, now: now))
+                let date = exhaustion.formatted(date: .abbreviated, time: .shortened)
+                forecast =
+                    pace == .rapid
+                    ? String(localized: "Rapid pace, estimated to run out \(date)")
+                    : String(localized: "Fast pace, estimated to run out \(date)")
+            }
         }
         let source = "\(QuotaText.source(window.source)) · \(QuotaText.age(window.observedAt, now: now))"
         let value =
             remaining.map { QuotaText.percentageDescription($0, style: preferences.percentageStyle) }
             ?? String(localized: "Unknown")
-        let description = [name, value, status, detail == status ? "" : detail, source]
-            .filter { !$0.isEmpty }.joined(separator: ", ")
+        let description = [
+            name, value, remaining == nil || preferences.resetTimeStyle == .countdown ? status : "",
+            detail, forecast, source
+        ]
+        .filter { !$0.isEmpty }.joined(separator: ", ")
         return WindowPresentation(
             name: name, remaining: remaining, percentageStyle: preferences.percentageStyle, status: status,
-            description: description)
+            warning: warning, description: description)
     }
+
+    private static let tileSpacing: CGFloat = 8
+    private static let tileWidth = (width - padding * 2 - tileSpacing) / 2
 
     private func horizontalWindowRow(_ presentations: [WindowPresentation], scrollOffsetX: CGFloat) -> NSView {
         let viewportWidth = Self.width - Self.padding * 2
-        let tileSpacing: CGFloat = 8
-        let standardTileWidth = (viewportWidth - tileSpacing) / 2
         let tiles = presentations.map { presentation -> NSView in
-            let tile = windowTile(presentation, scrollable: true)
-            tile.widthAnchor.constraint(greaterThanOrEqualToConstant: standardTileWidth).isActive = true
+            let tile = windowTile(presentation)
+            tile.widthAnchor.constraint(greaterThanOrEqualToConstant: Self.tileWidth).isActive = true
             tile.widthAnchor.constraint(lessThanOrEqualToConstant: 184).isActive = true
             return tile
         }
         let strip = NSStackView(views: tiles)
         strip.orientation = .horizontal
         strip.alignment = .top
-        strip.spacing = tileSpacing
+        strip.spacing = Self.tileSpacing
         strip.layoutSubtreeIfNeeded()
         let size = strip.fittingSize
         strip.frame = NSRect(origin: .zero, size: CGSize(width: ceil(size.width), height: ceil(size.height)))
@@ -580,21 +601,42 @@ final class DashboardView: NSView {
         return scroll
     }
 
-    private func windowTile(_ presentation: WindowPresentation, scrollable: Bool = false) -> NSView {
-        let name = Self.label(presentation.name, size: 11, weight: .medium)
-        let ring = QuotaRingView(remaining: presentation.remaining, style: presentation.percentageStyle)
-        let text = Self.column(spacing: 3)
-        text.addArrangedSubview(name)
-        let caption = CompanionLabel(wrappingLabelWithString: presentation.status)
-        caption.font = .systemFont(ofSize: 10)
-        caption.textColor = .secondaryLabelColor
-        if scrollable {
-            name.setContentCompressionResistancePriority(.required, for: .horizontal)
-            caption.preferredMaxLayoutWidth = 132
+    private func windowTile(_ presentation: WindowPresentation) -> NSView {
+        // Even in the scrolling strip, fit two complete tiles before widening a column.
+        let width = Self.tileWidth - 52
+        func line(_ value: String, size: CGFloat, weight: NSFont.Weight, color: NSColor, inset: CGFloat = 0)
+            -> NSTextField
+        {
+            let label = Self.label(value, size: size, weight: weight, color: color)
+            if label.intrinsicContentSize.width > width - inset {
+                label.font = .systemFont(ofSize: size, weight: weight, width: .condensed)
+            }
+            return label
         }
-        text.addArrangedSubview(caption)
-        for label in [name, caption] {
-            label.widthAnchor.constraint(equalTo: text.widthAnchor).isActive = true
+
+        let ring = QuotaRingView(remaining: presentation.remaining, style: presentation.percentageStyle)
+        let text = Self.column(spacing: presentation.warning == nil ? 3 : 1)
+        let name = line(
+            presentation.name, size: 11, weight: .medium, color: .labelColor,
+            inset: presentation.warning == nil ? 0 : 15)
+        let caption = line(presentation.status, size: 10, weight: .regular, color: .secondaryLabelColor)
+        if let warning = presentation.warning {
+            let rapid = warning.pace == .rapid
+            let color: NSColor = rapid ? .systemRed : .systemOrange
+            let symbol = NSImageView()
+            symbol.image = NSImage(
+                systemSymbolName: rapid ? "chevron.up.2" : "arrow.up.right", accessibilityDescription: nil)
+            symbol.symbolConfiguration = .init(pointSize: 9, weight: .semibold)
+            symbol.contentTintColor = color
+            let title = NSStackView(views: [name, symbol])
+            title.alignment = .centerY
+            title.spacing = 3
+            text.addArrangedSubview(title)
+            text.addArrangedSubview(caption)
+            text.addArrangedSubview(line(warning.time, size: 10, weight: .medium, color: color))
+        } else {
+            text.addArrangedSubview(name)
+            text.addArrangedSubview(caption)
         }
         let stack = NSStackView(views: [ring, text])
         stack.alignment = .centerY

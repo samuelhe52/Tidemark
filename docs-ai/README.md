@@ -19,6 +19,7 @@ fixes. Ordinary tasks do not need numbered documentation.
 | 009 | 2026-11-09 | [Release notarization without an Xcode account](009-release-notarization/000-plan.md) | Implemented — not yet exercised by a published release | [Action record](009-release-notarization/001-action.md) |
 | 010 | 2026-11-26 | [Gemini plan quota through the Antigravity CLI](010-gemini-plan-quota/000-plan.md) | Implemented — trackpad layout check pending | [Action record](010-gemini-plan-quota/001-action.md), [coordinated refresh and lookup](010-gemini-plan-quota/002-coordinated-refresh-and-lookup.md) |
 | 011 | 2026-12-23 | [Codex token ownership](011-codex-token-ownership/000-plan.md) | Implemented | [Action record](011-codex-token-ownership/001-action.md) |
+| 012 | 2026-12-28 | [Inline quota forecasts](012-quota-pace/000-plan.md) | Implemented | [Action record](012-quota-pace/001-action.md) |
 
 ## Find a contract or source
 

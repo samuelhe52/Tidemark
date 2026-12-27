@@ -161,33 +161,19 @@ enum QuotaText {
         return clockTime(date, now: now)
     }
 
-    /// A one-line heads-up for the weekly window that will run out first at the current pace, if any.
-    static func paceWarning(_ account: AccountUsage, style: QuotaResetTimeStyle, now: Date) -> String? {
-        let soonest = account.windows.filter(\.isWeekly)
-            .compactMap { window in window.projectedExhaustion(at: now).map { (window, $0) } }
-            .min { $0.1 < $1.1 }
-        guard let (window, date) = soonest else { return nil }
-        let name = windowName(window)
-        return style == .countdown
-            ? String(localized: "Heads up: at this pace, \(name) runs out in \(duration(date.timeIntervalSince(now)))")
-            : String(localized: "Heads up: at this pace, \(name) runs out \(clockTime(date, now: now))")
+    static func exhaustionTime(_ date: Date, style: QuotaResetTimeStyle, now: Date) -> String {
+        if style == .clock { return String(localized: "Out ~\(clockTime(date, now: now))") }
+        let remaining = date.timeIntervalSince(now)
+        if remaining < 60 { return String(localized: "Out in <1m") }
+        return String(localized: "Out in ~\(duration(remaining))")
     }
 
+    /// Format the parts separately so the locale supplies the date order and hour cycle,
+    /// but not a year or a connective like “at” in the narrow tile.
     private static func clockTime(_ date: Date, now: Date) -> String {
-        let format = DateFormatter()
-        let calendar = Calendar.current
-        let template: String
-        if calendar.isDate(date, inSameDayAs: now) {
-            template = "jm"
-        } else if calendar.component(.year, from: date) == calendar.component(.year, from: now)
-            && calendar.component(.era, from: date) == calendar.component(.era, from: now)
-        {
-            template = "MMMdjm"
-        } else {
-            template = "yMMMdjm"
-        }
-        format.setLocalizedDateFormatFromTemplate(template)
-        return format.string(from: date)
+        let time = date.formatted(.dateTime.hour().minute())
+        if Calendar.current.isDate(date, inSameDayAs: now) { return time }
+        return "\(date.formatted(.dateTime.month(.abbreviated).day())) \(time)"
     }
 
     static func summary(_ services: [ServiceUsage], preferences: QuotaDisplayPreferences, now: Date) -> String {

@@ -22,6 +22,7 @@ Tidemark rests as a small glass tab on the edge of your screen. Hover to reveal 
 </p>
 
 - Quota left and reset time for Claude Code and Codex, across every CC Switch Codex account.
+- When usage runs ahead of schedule, the dashboard estimates when quota will run out. Five-hour limits warn only for rapid usage.
 - Token usage and estimated cost from CC Switch's history.
 - Missing or stale data shows as unknown with its age, never as full.
 

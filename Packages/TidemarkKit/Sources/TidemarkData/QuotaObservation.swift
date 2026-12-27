@@ -19,6 +19,10 @@ public enum QuotaFreshness: Equatable, Sendable {
     case current, aging, stale, expired, unknown
 }
 
+public enum QuotaPace: Hashable, Sendable {
+    case fast, rapid
+}
+
 public struct QuotaWindow: Identifiable, Equatable, Codable, Sendable {
     public let id: String
     public let usedPercent: Double?
@@ -102,23 +106,25 @@ extension QuotaWindow {
         id == Self.sevenDayID || weeklyModel != nil || (agyGroup != nil && id.hasPrefix("\(Self.sevenDayID)_"))
     }
 
-    /// When the window runs out if usage continues at its average pace since the window opened.
-    ///
-    /// Nil unless the reading is current, the window has a known length and reset, enough of it has
-    /// elapsed to judge, something was used, and the projected moment falls before the reset.
-    /// The pace is measured at the observation, so an aging reading does not skew it.
-    public func projectedExhaustion(at now: Date) -> Date? {
+    /// Compare usage and elapsed time at the same observation, even when the reading is aging.
+    /// Round each percentage for the warning threshold, never for the projected exhaustion time.
+    public func paceWarning(at now: Date) -> (pace: QuotaPace, exhaustion: Date)? {
         switch freshness(at: now) {
         case .current, .aging: break
         case .stale, .expired, .unknown: return nil
         }
-        guard let usedPercent, usedPercent > 0, usedPercent < 100, let resetsAt, let duration, duration > 0 else {
-            return nil
-        }
+        guard let usedPercent, usedPercent > 0, usedPercent < 100, let resetsAt, let duration else { return nil }
+        let weekly = duration == Self.namedDurations[Self.sevenDayID]
+        guard weekly || duration == Self.namedDurations[Self.fiveHourID] else { return nil }
+
         let elapsed = observedAt.timeIntervalSince(resetsAt.addingTimeInterval(-duration))
         guard elapsed >= Self.minimumPaceElapsed else { return nil }
+        let delta = usedPercent.rounded() - (100 * elapsed / duration).rounded()
+        // Ignore small weekly overshoots and ordinary bursts in short windows.
+        guard delta >= 20 || (weekly && delta >= 3) else { return nil }
         let exhaustion = observedAt.addingTimeInterval(elapsed * (100 - usedPercent) / usedPercent)
-        return exhaustion > now && exhaustion < resetsAt ? exhaustion : nil
+        guard exhaustion > now, exhaustion < resetsAt else { return nil }
+        return (delta >= 20 ? .rapid : .fast, exhaustion)
     }
 }
 
