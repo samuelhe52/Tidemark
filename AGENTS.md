@@ -20,7 +20,7 @@
 - Run `make format` only when the user asks; it rewrites the whole repository. Format only the files you touched with `swift format -i <paths>`.
 - The Xcode project uses synchronized folders: new files under `Sources/` and `Resources/` join the app target automatically. New package files only need to sit under the right `Packages/TidemarkKit/Sources/<Target>/` folder.
 - If the user asks to perform a change in a new worktree, create that worktree under `.worktrees/` in the repository root.
-- Use the `write-ai-doc` skill for substantial features and decision-shaping fixes. If the skill isn't installed, ask before writing a docs-ai record.
+- Use the `docs-ai` skill before changing non-trivial behavior, and for substantial features and decision-shaping fixes. If the skill isn't installed, ask before writing a docs-ai record.
 
 ## Code Style
 

@@ -1,6 +1,6 @@
 # Tidemark docs-ai rules
 
-These add Tidemark specifics to the `write-ai-doc` skill.
+These add Tidemark specifics to the `docs-ai` skill.
 
 - Never record credential values; name keys and shapes only.
 - Facts about other tools' stores (CC Switch, Claude Code, Codex) carry the tool version and inspection date; those formats change without notice.
