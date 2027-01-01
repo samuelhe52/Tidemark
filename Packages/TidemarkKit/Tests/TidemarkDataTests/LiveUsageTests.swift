@@ -34,7 +34,7 @@ struct LiveUsageTests {
         let fixture = try Fixture()
         let clock = Clock(now)
         try fixture.write(Fixture.claudeState(account: "A", fetchedAt: now - 86400, used: 10), to: ".claude.json")
-        fixture.claudeUsage.respond = { [fixture] in
+        fixture.claudeUsage.respond = { [fixture] _ in
             _ = try? fixture.write(
                 Fixture.claudeState(account: "A", fetchedAt: clock.now, used: 21, plan: "claude_max"),
                 to: ".claude.json")
@@ -50,6 +50,62 @@ struct LiveUsageTests {
         clock.now = now + 60
         _ = await service.refresh(userInitiated: false)
         #expect(fixture.claudeUsage.runs == 1)
+    }
+
+    @Test func managedClaudeFollowsTheLoginAcrossSlots() async throws {
+        let fixture = try Fixture()
+        let clock = Clock(now)
+        let a = ".cc-switch/claude-accounts/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/config"
+        let b = ".cc-switch/claude-accounts/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/config"
+        try fixture.write(
+            #"""
+            {"version":1,"accounts":{
+                "A:personal":{"localId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","email":"a@example.com"},
+                "A:team":{"localId":"cccccccccccccccccccccccccccccccc","email":"a@example.com"},
+                "B:team":{"localId":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","email":"b@example.com"}
+            }}
+            """#, to: ".cc-switch/claude_accounts.json")
+        let profileA = #"{"oauthAccount":{"accountUuid":"A","emailAddress":"a@example.com"}}"#
+        let profileB = #"{"oauthAccount":{"accountUuid":"B","emailAddress":"b@example.com"}}"#
+        try fixture.write(profileA, to: ".claude.json")
+        try fixture.write(profileA, to: "\(a)/.claude.json")
+        try fixture.write(profileB, to: "\(b)/.claude.json")
+        fixture.claudeUsage.respond = { [unowned fixture] directory in
+            let isA = directory == nil
+            if !isA { #expect(directory?.path == fixture.home.appending(path: b).path) }
+            let state = Fixture.claudeState(
+                account: isA ? "A" : "B", fetchedAt: clock.now, used: isA ? 13 : 72)
+            try? Data(state.utf8).write(to: (directory ?? fixture.home).appending(path: ".claude.json"))
+            return .finished
+        }
+        let service = fixture.service(live: true, clock: clock)
+        let initial = try #require(await service.refresh(userInitiated: false).first?.accounts)
+        #expect(initial.map(\.id) == ["claude:A", "claude:B"])
+        #expect(initial.last?.email == "b@example.com")
+        #expect(initial.map(\.isActive) == [true, false])
+        #expect(initial.map { $0.windows.first?.usedPercent } == [13, 72])
+        #expect(fixture.claudeUsage.runs == 2)
+
+        // CC Switch replaces the default profile and clears its cache on switch.
+        clock.now = now + 90
+        try fixture.write(profileB, to: ".claude.json")
+        let switched = try #require(await service.refresh(userInitiated: false).first?.accounts)
+        #expect(switched.map(\.id) == ["claude:B", "claude:A"])
+        #expect(switched.map(\.isActive) == [true, false])
+        #expect(switched.map { $0.windows.first?.usedPercent } == [72, 13])
+        #expect(fixture.claudeUsage.runs == 2)
+
+        clock.now = now + 360
+        fixture.claudeUsage.respond = { [unowned fixture] directory in
+            guard let directory else { return .failed(exitCode: 1) }
+            #expect(directory.path == fixture.home.appending(path: a).path)
+            let state = Fixture.claudeState(account: "A", fetchedAt: clock.now, used: 29)
+            try? Data(state.utf8).write(to: directory.appending(path: ".claude.json"))
+            return .finished
+        }
+        let later = try #require(await service.refresh(userInitiated: false).first?.accounts)
+        #expect(later.map(\.issue) == [.cliFailed, nil])
+        #expect(later.map { $0.windows.first?.usedPercent } == [72, 29])
     }
 
     @Test func currentClaudeCacheIsUsedWithoutRunningClaudeCode() async throws {
@@ -70,7 +126,7 @@ struct LiveUsageTests {
         let fixture = try Fixture()
         let clock = Clock(now)
         try fixture.write(Fixture.claudeState(account: "A", fetchedAt: now - 60, used: 42), to: ".claude.json")
-        fixture.claudeUsage.respond = { .finished }
+        fixture.claudeUsage.respond = { _ in .finished }
         let account = try #require(
             await fixture.service(live: true, clock: clock).refresh(userInitiated: true).first?.accounts.first)
         #expect(account.issue == .requestFailed)
@@ -81,7 +137,7 @@ struct LiveUsageTests {
         let fixture = try Fixture()
         let clock = Clock(now)
         try fixture.write(Fixture.claudeState(account: "A", fetchedAt: now - 86400, used: 10), to: ".claude.json")
-        fixture.claudeUsage.respond = { .finished }
+        fixture.claudeUsage.respond = { _ in .finished }
         let service = fixture.service(live: true, clock: clock)
         let stale = try #require(await service.refresh(userInitiated: true).first?.accounts.first)
         #expect(stale.issue == .requestFailed && stale.windows.first?.usedPercent == 10)
@@ -92,7 +148,7 @@ struct LiveUsageTests {
         #expect(fixture.claudeUsage.runs == 1)
 
         clock.now = now + 120
-        fixture.claudeUsage.respond = { [fixture] in
+        fixture.claudeUsage.respond = { [fixture] _ in
             // Still signed in as A, but the cache belongs to B.
             let ms = clock.now.timeIntervalSince1970 * 1000
             _ = try? fixture.write(
@@ -114,7 +170,7 @@ struct LiveUsageTests {
     @Test func claudeCodeErrorExitIsReportedApartFromNetworkFailure() async throws {
         let fixture = try Fixture()
         try fixture.write(Fixture.claudeState(account: "A", fetchedAt: now - 86400, used: 10), to: ".claude.json")
-        fixture.claudeUsage.respond = { .failed(exitCode: 1) }
+        fixture.claudeUsage.respond = { _ in .failed(exitCode: 1) }
         let account = await fixture.service(live: true, now: now).refresh(userInitiated: true).first?.accounts.first
         #expect(account?.issue == .cliFailed)
     }
@@ -158,7 +214,7 @@ struct LiveUsageTests {
         let fixture = try Fixture()
         let clock = Clock(now)
         try fixture.write(#"{"oauthAccount":{"accountUuid":"A"}}"#, to: ".claude.json")
-        fixture.claudeUsage.respond = { .finished }
+        fixture.claudeUsage.respond = { _ in .finished }
         let service = fixture.service(live: true, clock: clock)
         _ = await service.refresh(userInitiated: true)
 
@@ -179,7 +235,7 @@ struct LiveUsageTests {
             #"{"rate_limits":{"five_hour":{"used_percentage":50}},"received_at":\#(now.timeIntervalSince1970 + 86400)}"#,
             to: "Library/Application Support/Tidemark/claude-rate-limits.json")
         try fixture.write(#"{"oauthAccount":{"accountUuid":"A"}}"#, to: ".claude.json")
-        fixture.claudeUsage.respond = { [fixture] in
+        fixture.claudeUsage.respond = { [fixture] _ in
             _ = try? fixture.write(
                 Fixture.claudeState(account: "A", fetchedAt: clock.now, used: 10), to: ".claude.json")
             return .finished
@@ -469,21 +525,21 @@ final class FakeTransport: HTTPTransport, @unchecked Sendable {
 
 final class FakeClaudeUsage: ClaudeUsageCommand, @unchecked Sendable {
     private let lock = NSLock()
-    private var handler: @Sendable () -> ClaudeUsageRun = { .unavailable }
+    private var handler: @Sendable (URL?) -> ClaudeUsageRun = { _ in .unavailable }
     private var count = 0
 
     var runs: Int { lock.withLock { count } }
-    var respond: @Sendable () -> ClaudeUsageRun {
+    var respond: @Sendable (URL?) -> ClaudeUsageRun {
         get { lock.withLock { handler } }
         set { lock.withLock { handler = newValue } }
     }
 
-    func run() async -> ClaudeUsageRun {
+    func run(configDirectory: URL?) async -> ClaudeUsageRun {
         let handler = lock.withLock {
             count += 1
             return self.handler
         }
-        return handler()
+        return handler(configDirectory)
     }
 }
 

@@ -195,10 +195,10 @@ credentials. Live sources are an opt-in setting.
 
 | Service | Kind | Source |
 | --- | --- | --- |
-| Claude | Passive | `~/.claude.json` `cachedUsageUtilization {fetchedAtMs, accountUuid, utilization}`; `fetchedAtMs` is the capture time |
+| Claude | Passive | Each login's `.claude.json` `cachedUsageUtilization {fetchedAtMs, accountUuid, utilization}`; `fetchedAtMs` is the capture time |
 | Claude | Passive | The statusline tap (3.2) |
 | Codex | Passive | Newest `token_count.rate_limits` in `$CODEX_HOME/sessions/**/rollout-*.jsonl` (3.3) |
-| Claude | Live, opt-in | Run `claude -p /usage` with CC Switch's isolation flags, then reread `~/.claude.json`; the cache counts only when its `accountUuid` is the signed-in account and it is under 60 s old. A cache that young is used without a run, since Claude Code would not rewrite it. Tidemark reads no Claude credential. See [008](../008-claude-usage-via-cli/000-plan.md). |
+| Claude | Live, opt-in | Run `claude -p /usage` with CC Switch's isolation flags, then reread the same profile. The profile and its cache must both name the account, and the cache must be under 60 s old. A cache that young is used without a run, since Claude Code would not rewrite it. Tidemark reads no Claude credential. See [008](../008-claude-usage-via-cli/000-plan.md) and [013](../013-managed-claude-accounts/000-plan.md). |
 | Gemini | Live, opt-in | Run `agy -p /usage --output-format json --log-file /dev/null --print-timeout 40s` and parse `command.data.groups[].buckets[]` from bounded stdout (`gemini-5h`, `gemini-weekly`, `3p-5h`, `3p-weekly`). Shown only when `agy` is installed or a reading is stored; no passive source. Tidemark reads no Google or Antigravity credential. See [010](../010-gemini-plan-quota/000-plan.md). |
 | Codex | Live, opt-in | The store `cli_auth_credentials_store` in `$CODEX_HOME/config.toml` names: `auth.json` (default `file`), Keychain item `Codex Auth`, account `cli\|<first 16 hex of SHA-256(codex home)>` (`keyring`), or both (`auto`); `https://chatgpt.com/backend-api/wham/usage` with `ChatGPT-Account-Id` (the upstream workspace ID) and `User-Agent: codex-cli` |
 | Codex accounts not in use | Live, opt-in | The same request with Tidemark's own sign-in, or a copy of the access token Codex used while the account was active. CC Switch's `~/.cc-switch/codex_oauth_auth.json` v2 names the accounts. See [011](../011-codex-token-ownership/000-plan.md). |
@@ -280,8 +280,13 @@ func read() throws -> Observation? {
 Several Claude and Codex accounts can be logged in, and each may or may not have a
 five-hour limit. Every window is optional.
 
-- Claude accounts are keyed `accountUuid:organizationUuid`, with `localId`, `email`,
-  `orgName`, and `plan`. Windows: `five_hour`, `seven_day`, `seven_day_opus`,
+- Claude accounts in CC Switch 4.0.67 (checked 2027-01-02) are keyed
+  `accountUuid:organizationUuid` in `claude_accounts.json`. The login matching
+  `~/.claude.json` uses the default profile. Use the shared statusline tap only
+  when this is the sole login. Other logins use `claude-accounts/<localId>/config` under
+  `~/.cc-switch`. Tidemark keys quota by `claude:<accountUuid>`, so
+  organizations sharing a user are one account. See [013](../013-managed-claude-accounts/000-plan.md).
+  Windows: `five_hour`, `seven_day`, `seven_day_opus`,
   `seven_day_sonnet`, `seven_day_fable`, and `limits[]` rows with
   `kind = "weekly_scoped"`, which override the legacy windows.
 - Codex accounts are `{version, accounts, default_account_id}`, each with

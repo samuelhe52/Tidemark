@@ -21,7 +21,7 @@ Tidemark平时是屏幕边缘的一小块玻璃标签。鼠标悬停时浮现带
   <img src="docs/images/companion.gif" width="368" alt="停靠标签变形为带额度摘要的球体" />
 </p>
 
-- 显示Claude Code和Codex的剩余额度与重置时间，涵盖CC Switch中的每个Codex账户。
+- 显示Claude Code和Codex的剩余额度与重置时间，包括CC Switch托管的所有账户。
 - 周额度消耗偏快时，面板会显示预计用完的时间。5小时额度仅在消耗很快时提醒。
 - 显示来自CC Switch历史记录的token用量和估算费用。
 - 缺失或过期的数据显示为未知并标注时间，绝不显示为满额。
@@ -41,6 +41,8 @@ Tidemark平时是屏幕边缘的一小块玻璃标签。鼠标悬停时浮现带
 Tidemark读取`~/.claude`、`~/.codex`和`~/.cc-switch`，不会修改它们。默认不发起任何网络请求。
 
 **Live Usage**（默认关闭）会使用你已有的登录凭据，向Claude和Codex查询当前额度。关闭后仅使用本地读数。
+
+Tidemark会自动识别CC Switch托管的Claude账户。开启Live Usage后，Claude Code会逐个刷新额度，无需切换当前账户。Tidemark不读取Claude的登录凭据。
 
 对于当前未使用的Codex账户，可在Settings > Accounts中登录，之后Tidemark会自行更新其额度。未登录时，Tidemark会保存Codex所用访问令牌的副本，自签发起约10天内有效。两者都存放在钥匙串中；Tidemark不会续期或修改Codex和CC Switch的登录凭据。
 

@@ -21,15 +21,15 @@ public enum ClaudeUsageRun: Equatable, Sendable {
     case proxyUnavailable
 }
 
-/// Asks Claude Code to refresh `cachedUsageUtilization` in `~/.claude.json`.
+/// Asks Claude Code to refresh `cachedUsageUtilization` in the selected profile's `.claude.json`.
 ///
 /// Claude Code answers `/usage` itself, without a model turn, and renews its own token
 /// under its own lock when needed. Tidemark never touches Claude's credentials.
 public protocol ClaudeUsageCommand: Sendable {
-    func run() async -> ClaudeUsageRun
+    func run(configDirectory: URL?) async -> ClaudeUsageRun
 }
 
-/// Runs `claude -p /usage` in the default config directory, the way CC Switch does.
+/// Runs `claude -p /usage` for the default login or one CC Switch managed login.
 struct ClaudeCLIUsageCommand: ClaudeUsageCommand {
     let home: URL
     private let proxy: UsageProxy
@@ -51,12 +51,14 @@ struct ClaudeCLIUsageCommand: ClaudeUsageCommand {
         "--no-session-persistence"
     ]
 
-    func run() async -> ClaudeUsageRun {
+    func run(configDirectory: URL?) async -> ClaudeUsageRun {
         guard let executable = await locator.locate(retryMiss: true) else { return .unavailable }
         let process = Process()
         process.executableURL = executable
         process.arguments = Self.arguments
-        do { process.environment = try await environment(for: executable) } catch { return .proxyUnavailable }
+        do {
+            process.environment = try await environment(for: executable, configDirectory: configDirectory)
+        } catch { return .proxyUnavailable }
         process.currentDirectoryURL = home
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = FileHandle.nullDevice
@@ -68,14 +70,14 @@ struct ClaudeCLIUsageCommand: ClaudeUsageCommand {
 
     /// The environment for the run: the account comes from Claude Code's own sign-in only, and
     /// `/usage` must be allowed to reach the network.
-    func environment(for executable: URL) async throws -> [String: String] {
+    func environment(for executable: URL, configDirectory: URL?) async throws -> [String: String] {
         var environment = try await proxy.claudeEnvironment(ProcessInfo.processInfo.environment)
         for key in Array(environment.keys)
         where key.hasPrefix("ANTHROPIC_") || key.hasPrefix("CLAUDE_CODE_USE_") {
             environment[key] = nil
         }
         for key in [
-            "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "ANTHROPIC_API_KEY",
+            "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "ANTHROPIC_API_KEY",
             "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_BASE_URL",
             // Inherited when Tidemark is started from a Claude Code session or a cloud setup.
             "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
@@ -88,6 +90,7 @@ struct ClaudeCLIUsageCommand: ClaudeUsageCommand {
         ] {
             environment[key] = "1"
         }
+        environment["CLAUDE_CONFIG_DIR"] = configDirectory?.path
         environment["PATH"] = CLILocator.searchPath(for: executable, inherited: environment["PATH"])
         return environment
     }

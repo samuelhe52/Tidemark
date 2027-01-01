@@ -36,9 +36,8 @@ public actor UsageService {
     private var lastCodexAccountID: String?
     /// The native Codex sign-in's user, kept with `lastCodexAccountID` for Keychain sign-ins.
     private var lastCodexIdentity: String?
-    /// The signed-in Claude account and when Tidemark first saw it; statusline readings older
-    /// than a switch belong to the previous account.
-    private var claudeIdentity: (id: String, since: Date)?
+    /// When the default login became the only possible writer of the statusline tap.
+    private var claudeIdentity: (id: String?, since: Date)?
     private var store: [String: StoredAccount]?
     private var inFlight: Task<[ServiceUsage], Never>?
 
@@ -89,25 +88,42 @@ public actor UsageService {
     // MARK: - Claude
 
     private func claudeUsage(userInitiated: Bool) async -> ServiceUsage {
-        let file = sources.claudeFile()
-        let identity = file.identity
-        let id = AccountKey.claude(identity.accountUUID)
-        var candidates: [Observation] = []
-        if let cache = file.cache,
-            cache.accountUUID == nil || identity.accountUUID == nil || cache.accountUUID == identity.accountUUID
-        {
-            candidates.append(Observation(windows: cache.windows, plan: identity.plan))
+        let home = sources.claudeFile()
+        let known = sources.claudeAccounts(defaultLogin: home.account)
+
+        // CC Switch mirrors statusLine into managed profiles. The shared tap names no account,
+        // so even a sample received after a switch is ambiguous with multiple logins. (docs-ai 013)
+        let tapID = known.count == 1 && known[0].configDirectory == nil ? home.account.id : nil
+        if claudeIdentity == nil || claudeIdentity?.id != tapID {
+            claudeIdentity = (tapID, claudeIdentity == nil ? .distantPast : environment.now())
         }
-        // The tap names no account. Trust it only for readings taken since this account was seen.
-        if claudeIdentity?.id != id { claudeIdentity = (id, claudeIdentity == nil ? .distantPast : environment.now()) }
-        let tap = Observation(windows: sources.claudeStatusline())
-        if !tap.windows.isEmpty, tap.observedAt >= claudeIdentity?.since ?? .distantPast { candidates.append(tap) }
-        let reading = await liveClaude(accountID: id, accountUUID: identity.accountUUID, userInitiated: userInitiated)
-        let account = resolve(
-            id: id, service: .claude, email: identity.email, isActive: true,
-            candidates: candidates + reading.candidates,
-            liveIssue: reading.issue, passiveIssue: file.issue)
-        return ServiceUsage(service: .claude, accounts: [account])
+        var accounts: [AccountUsage] = []
+        // One Claude Code process at a time. Each account has its own cache, gate and last outcome.
+        for account in known {
+            let file = account.configDirectory.map { sources.claudeFile(in: $0) } ?? home
+            // A managed profile signed in to someone else says nothing about this account.
+            let matches = file.account.id == account.id
+            var candidates: [Observation] = []
+            if matches, let cache = file.cache,
+                cache.accountUUID == nil || account.accountUUID == nil || cache.accountUUID == account.accountUUID
+            {
+                candidates.append(Observation(windows: cache.windows, plan: file.account.plan))
+            }
+            if account.id == tapID {
+                let tap = Observation(windows: sources.claudeStatusline())
+                if !tap.windows.isEmpty, tap.observedAt >= claudeIdentity?.since ?? .distantPast {
+                    candidates.append(tap)
+                }
+            }
+            let reading = await liveClaude(account, file: file, userInitiated: userInitiated)
+            accounts.append(
+                resolve(
+                    id: account.id, service: .claude, email: account.email,
+                    isActive: account.configDirectory == nil,
+                    candidates: candidates + reading.candidates, liveIssue: reading.issue,
+                    passiveIssue: file.issue ?? (matches ? nil : .unrecognized)))
+        }
+        return ServiceUsage(service: .claude, accounts: accounts)
     }
 
     // MARK: - Codex
@@ -360,15 +376,16 @@ public actor UsageService {
     /// is. Otherwise Claude Code is asked to refresh it, when the account's gate allows, and the
     /// result is accepted only if the cache is current afterwards. Failing that, the last outcome
     /// for this account is repeated.
-    private func liveClaude(accountID: String, accountUUID: String?, userInitiated: Bool) async -> LiveReading {
+    private func liveClaude(
+        _ account: LocalSources.ClaudeAccount, file: LocalSources.ClaudeFile, userInitiated: Bool
+    ) async -> LiveReading {
         guard liveEnabled else { return LiveReading(nil) }
-        let now = environment.now()
-        guard let accountUUID else {
-            let (outcome, _) = fail(.signedOut, key: accountID, now: now)
-            lastLive[accountID] = outcome
-            return LiveReading(outcome)
+        let accountID = account.id
+        guard account.accountUUID != nil, file.account.id == accountID else {
+            return LiveReading(.failed(.signedOut))
         }
-        if let observation = currentClaudeReading(for: accountUUID, now: now) {
+        let now = environment.now()
+        if let observation = currentClaudeReading(file, for: account, now: now) {
             // Claude Code would not rewrite a cache this young, so a run would add nothing. It
             // counts as a live reading, so it also ends any backoff and restarts the interval.
             gate.recordSuccess(accountID, now: now)
@@ -379,7 +396,7 @@ public actor UsageService {
         guard gate.allows(accountID, now: now, userInitiated: userInitiated) else {
             return LiveReading(lastLive[accountID])
         }
-        let run = await environment.claudeUsage.run()
+        let run = await environment.claudeUsage.run(configDirectory: account.configDirectory)
         // Live usage was turned off during the run.
         guard liveEnabled else { return LiveReading(nil) }
         let outcome: LiveOutcome
@@ -390,8 +407,9 @@ public actor UsageService {
         case .proxyUnavailable: outcome = fail(.proxyUnavailable, key: accountID, now: environment.now()).0
         case .finished:
             // Judged when the run ends. A cache Claude Code did not rewrite still counts if it is current.
+            let updated = sources.claudeFile(in: account.configDirectory)
             let finished = environment.now()
-            if let observation = currentClaudeReading(for: accountUUID, now: finished) {
+            if let observation = currentClaudeReading(updated, for: account, now: finished) {
                 gate.recordSuccess(accountID, now: finished)
                 outcome = .observed(observation)
             } else {
@@ -404,14 +422,15 @@ public actor UsageService {
 
     /// The signed-in account's Claude Code usage cache, when it was written less than
     /// `claudeCacheFreshness` before `now`. A cache dated in the future is never trusted.
-    private func currentClaudeReading(for accountUUID: String, now: Date) -> Observation? {
-        let file = sources.claudeFile()
-        guard file.identity.accountUUID == accountUUID, let cache = file.cache,
-            cache.accountUUID == accountUUID, let fetched = cache.windows.first?.observedAt
+    private func currentClaudeReading(
+        _ file: LocalSources.ClaudeFile, for account: LocalSources.ClaudeAccount, now: Date
+    ) -> Observation? {
+        guard file.account.id == account.id, let cache = file.cache,
+            cache.accountUUID == account.accountUUID, let fetched = cache.windows.first?.observedAt
         else { return nil }
         let age = now.timeIntervalSince(fetched)
         guard age >= 0, age < Self.claudeCacheFreshness else { return nil }
-        return Observation(windows: cache.windows, plan: file.identity.plan)
+        return Observation(windows: cache.windows, plan: file.account.plan)
     }
 
     /// Live Gemini plan usage through the Antigravity CLI (`agy`).

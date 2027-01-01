@@ -51,7 +51,7 @@ ordinary use in those days, so the passive cache alone is not a live source.
 
 - Codex. Native `Codex Auth` Keychain reads are unchanged; if prompts name that
   item, this entry does not fix them.
-- Claude multi-account usage (CC Switch's per-account config directories).
+- Claude multi-account usage (CC Switch's per-account config directories). Added in [013](../013-managed-claude-accounts/000-plan.md).
 
 ## Design / approach
 
@@ -84,7 +84,7 @@ ordinary use in those days, so the passive cache alone is not a live source.
 | --- | --- |
 | Run the CLI rather than read the token | Removes Tidemark's Keychain read entirely and leaves renewal to its owner. Reading the token and asking users to re-grant access was the status quo. Renewing the Claude token in Tidemark was rejected: it would write Claude's credentials and race Claude Code. |
 | Keep Tidemark's 5 min / backoff gate | One gate for every live source. CC Switch uses 10 min; a run costs about 2 s and no model turn. |
-| Default config dir only | Tidemark reads only `~/.claude.json`; the run must write the same file. |
+| Default config dir only (superseded by [013](../013-managed-claude-accounts/000-plan.md)) | Tidemark read only `~/.claude.json`; the run must write the same file. |
 | Locate `claude` ourselves | A GUI app's `PATH` usually excludes `~/.local/bin` and Homebrew, so `Process` cannot rely on it. |
 
 ## Validation and acceptance criteria

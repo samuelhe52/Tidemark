@@ -106,6 +106,22 @@ struct PassiveQuotaTests {
         #expect(windows.first?.source == .statusline)
     }
 
+    @Test func sharedStatuslineCannotReplaceTheDefaultAccountsCache() async throws {
+        let fixture = try Fixture()
+        let now = Date(timeIntervalSince1970: 1_793_700_000)
+        try fixture.write(
+            #"{"accounts":{"B:org":{"localId":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}}"#,
+            to: ".cc-switch/claude_accounts.json")
+        try fixture.write(Fixture.claudeState(account: "A", fetchedAt: now - 60, used: 17), to: ".claude.json")
+        // A session in B's config directory can run the same statusline script as A.
+        try fixture.write(
+            #"{"rate_limits":{"five_hour":{"used_percentage":90}},"received_at":1793700000}"#,
+            to: "Library/Application Support/Tidemark/claude-rate-limits.json")
+        let active = try #require(
+            await fixture.service(live: false, now: now).refresh(userInitiated: false).first?.accounts.first)
+        #expect(active.windows.first?.usedPercent == 17)
+    }
+
     @Test func newestRolloutWithoutQuotaDoesNotBorrowAnotherSessionsLimits() async throws {
         let fixture = try Fixture()
         let older = try fixture.write(Self.event, to: ".codex/sessions/rollout-old.jsonl")
