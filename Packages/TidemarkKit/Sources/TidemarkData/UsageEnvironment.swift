@@ -77,6 +77,8 @@ public struct UsageEnvironment: Sendable {
 extension UsageEnvironment {
     /// Claude Code's state: the signed-in account and its usage cache.
     var claudeStateFile: URL { home.appending(path: ".claude.json") }
+    var ccSwitchClaudeStore: URL { ccSwitchHome.appending(path: "claude_accounts.json") }
+    var ccSwitchClaudeAccounts: URL { ccSwitchHome.appending(path: "claude-accounts") }
     var codexSessionsDirectory: URL { codexHome.appending(path: "sessions") }
     var codexAuthFile: URL { codexHome.appending(path: "auth.json") }
     var codexConfigFile: URL { codexHome.appending(path: "config.toml") }

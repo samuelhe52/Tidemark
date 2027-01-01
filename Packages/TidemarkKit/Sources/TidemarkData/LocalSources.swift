@@ -12,22 +12,59 @@ import Foundation
 struct LocalSources {
     let environment: UsageEnvironment
 
-    struct ClaudeIdentity: Equatable {
+    struct ClaudeAccount {
         var accountUUID: String?
         var email: String?
         /// `oauthAccount.organizationType` without its `claude_` prefix, such as `pro` or `max`.
         var plan: String?
+        /// Nil means Claude Code's default login, not a managed directory.
+        var configDirectory: URL?
+
+        var id: String { AccountKey.claude(accountUUID) }
+    }
+
+    /// The default login first when known, then CC Switch's other managed logins by email.
+    ///
+    /// CC Switch moves the selected login to the default slot but leaves its managed profile
+    /// behind, so that profile is skipped. Logins sharing a user UUID count as one account.
+    /// (docs-ai 013)
+    func claudeAccounts(defaultLogin: ClaudeAccount) -> [ClaudeAccount] {
+        struct Store: Decodable {
+            struct Entry: Decodable {
+                let localId: String
+                let email: String?
+            }
+            /// Keyed `accountUuid:organizationUuid`.
+            let accounts: [String: Entry]
+        }
+        guard let data = try? Self.bounded(environment.ccSwitchClaudeStore, maximumBytes: 4 * 1024 * 1024),
+            let store = try? JSONDecoder().decode(Store.self, from: data)
+        else { return [defaultLogin] }
+
+        var seen: Set<String> = [defaultLogin.id]
+        var others: [ClaudeAccount] = []
+        for (key, entry) in store.accounts.sorted(by: { $0.key < $1.key }) {
+            let uuid = key.prefix { $0 != ":" }
+            // The ID becomes a path component.
+            guard !uuid.isEmpty, !entry.localId.isEmpty, entry.localId.allSatisfy(\.isHexDigit) else { continue }
+            let account = ClaudeAccount(
+                accountUUID: String(uuid), email: entry.email.nonEmpty,
+                configDirectory: environment.ccSwitchClaudeAccounts.appending(path: "\(entry.localId)/config"))
+            if seen.insert(account.id).inserted { others.append(account) }
+        }
+        others.sort { ($0.email ?? "", $0.id) < ($1.email ?? "", $1.id) }
+        return defaultLogin.accountUUID != nil || others.isEmpty ? [defaultLogin] + others : others
     }
 
     struct ClaudeFile {
-        var identity = ClaudeIdentity()
+        var account = ClaudeAccount()
         var cache: QuotaParser.ClaudeCache?
         var issue: QuotaReadIssue?
     }
 
-    /// `~/.claude.json`: the signed-in account and Claude Code's own usage cache.
-    func claudeFile() -> ClaudeFile {
-        let url = environment.claudeStateFile
+    /// Read the same profile the CLI will use. Keep the original path for Claude Code's Keychain lookup.
+    func claudeFile(in directory: URL? = nil) -> ClaudeFile {
+        let url = directory?.appending(path: ".claude.json") ?? environment.claudeStateFile
         guard FileManager.default.fileExists(atPath: url.path) else { return ClaudeFile(issue: .missing) }
         guard let data = try? Self.bounded(url, maximumBytes: 8 * 1024 * 1024) else {
             return ClaudeFile(issue: .unreadable)
@@ -35,9 +72,10 @@ struct LocalSources {
         var file = ClaudeFile()
         if let account = QuotaParser.object(data)?["oauthAccount"] as? [String: Any] {
             let organization = account["organizationType"] as? String
-            file.identity = ClaudeIdentity(
+            file.account = ClaudeAccount(
                 accountUUID: account["accountUuid"] as? String, email: account["emailAddress"] as? String,
-                plan: organization.flatMap { $0.hasPrefix("claude_") ? String($0.dropFirst(7)) : nil }.nonEmpty)
+                plan: organization.flatMap { $0.hasPrefix("claude_") ? String($0.dropFirst(7)) : nil }.nonEmpty,
+                configDirectory: directory)
         }
         file.cache = QuotaParser.claudeCache(data)
         if file.cache == nil { file.issue = .unrecognized }

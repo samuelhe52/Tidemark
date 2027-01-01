@@ -188,7 +188,7 @@ public struct AccountUsage: Identifiable, Equatable, Sendable {
 public struct ServiceUsage: Identifiable, Equatable, Sendable {
     public var id: QuotaService { service }
     public let service: QuotaService
-    /// Never empty: the active account (or a placeholder) first, then the others by email.
+    /// Never empty: the active account first when known, then the others by email.
     public let accounts: [AccountUsage]
 
     public init(service: QuotaService, accounts: [AccountUsage]) {

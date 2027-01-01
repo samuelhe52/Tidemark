@@ -92,8 +92,14 @@ struct UsageProxyTests {
         #expect(env["HTTP_PROXY"] == env["HTTPS_PROXY"])
         #expect(env["no_proxy"] == "localhost,*.local")
         #expect(env["ALL_PROXY"] == nil)
-        let command = try await ClaudeCLIUsageCommand(home: directory, proxy: proxy).environment(
-            for: URL(fileURLWithPath: "/opt/homebrew/bin/claude"))
+        let cli = ClaudeCLIUsageCommand(home: directory, proxy: proxy)
+        let executable = URL(fileURLWithPath: "/opt/homebrew/bin/claude")
+        let command = try await cli.environment(for: executable, configDirectory: nil)
+        #expect(command["CLAUDE_CONFIG_DIR"] == nil)
+        let managed = try await cli.environment(for: executable, configDirectory: directory)
+        #expect(managed["CLAUDE_CONFIG_DIR"] == directory.path)
+        #expect(managed["HTTPS_PROXY"] == env["HTTPS_PROXY"])
+        #expect(managed["CLAUDE_SECURESTORAGE_CONFIG_DIR"] == nil)
         for key in ["ANTHROPIC_CUSTOM_HEADERS", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_OAUTH_REFRESH_TOKEN"] {
             #expect(command[key] == nil)
         }
@@ -230,7 +236,9 @@ struct UsageProxyTests {
         try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
         _ = try executable(in: bin, name: "claude", "#!/bin/sh\nexit 17\n")
         let proxy = UsageProxy(variables: { [:] }, systemRoute: { _, _ in .direct })
-        #expect(await ClaudeCLIUsageCommand(home: directory, proxy: proxy).run() == .failed(exitCode: 17))
+        #expect(
+            await ClaudeCLIUsageCommand(home: directory, proxy: proxy).run(configDirectory: nil)
+                == .failed(exitCode: 17))
     }
 
     @Test func agyProxyAcceptsSOCKSAndTargetsGoogleHost() async throws {

@@ -21,7 +21,7 @@ Tidemark rests as a small glass tab on the edge of your screen. Hover to reveal 
   <img src="docs/images/companion.gif" width="368" alt="The docked tab morphing into the orb with a quota summary" />
 </p>
 
-- Quota left and reset time for Claude Code and Codex, across every CC Switch Codex account.
+- Quota left and reset time for Claude Code and Codex, including all accounts managed by CC Switch.
 - When usage runs ahead of schedule, the dashboard estimates when quota will run out. Five-hour limits warn only for rapid usage.
 - Token usage and estimated cost from CC Switch's history.
 - Missing or stale data shows as unknown with its age, never as full.
@@ -41,6 +41,8 @@ Download the latest `.dmg` from [Releases](../../releases/latest) and drag Tidem
 Tidemark reads `~/.claude`, `~/.codex`, and `~/.cc-switch` and never changes them. By default it makes no network requests.
 
 **Live Usage** (off by default) asks Claude and Codex for current quota using the sign-ins you already have. Turn it off to use local readings only.
+
+Tidemark detects Claude accounts managed by CC Switch automatically. With Live Usage on, Claude Code refreshes each account's quota without switching your active login. Tidemark never reads Claude credentials.
 
 For Codex accounts you aren't using, sign in under Settings > Accounts and Tidemark keeps their quota current on its own. Otherwise it saves a copy of the access token Codex uses, which works for about 10 days after it was issued. Both stay in your Keychain, and Tidemark never renews or changes the sign-ins of Codex or CC Switch.
 
