@@ -32,6 +32,15 @@ struct QuotaDisplayPreferencesTests {
         #expect(preferences.accountOrder.contains("absent"))
     }
 
+    @Test func newAccountsJoinTheirServiceOrGoLast() {
+        var preferences = QuotaDisplayPreferences()
+        preferences.accountOrder = ["claude", "codex", "absent"]
+        preferences.addNewAccounts(from: [
+            account("claude", .claude), account("new", .claude), account("codex", .codex), account("gemini", .gemini)
+        ])
+        #expect(preferences.accountOrder == ["claude", "new", "codex", "absent", "gemini"])
+    }
+
     @Test func automaticSummaryUsesVisibleActiveAccountsAndRespectsProviderOrder() {
         let services = [
             ServiceUsage(service: .claude, accounts: [account("c", .claude, active: true)]),

@@ -6,6 +6,8 @@ Claude shows one quota row per user UUID, whichever slot CC Switch has the login
 
 The first implementation keyed accounts by user and organization. Three of its first four review findings came from that key alone, so it was removed; the plan records the remaining limit.
 
+A second Claude login first appeared at the end of the saved order, after Codex, which split Claude Code into two dashboard sections. New accounts now go after the last account of their service. Saved orders are not rewritten.
+
 ## Evidence
 
 - With CC Switch 4.0.67 and Claude Code 2.1.358 on 2027-01-02, both managed profiles contained identity metadata, but neither contained a usage cache before the first refresh.

@@ -122,6 +122,16 @@ public struct QuotaDisplayPreferences: Equatable, Sendable {
         }
     }
 
+    /// Saves a position for accounts not seen before: after the last account of the same service, so
+    /// a new sign-in does not split its section, or at the end.
+    public mutating func addNewAccounts(from accounts: [AccountUsage]) {
+        for account in accounts where !accountOrder.contains(account.id) {
+            let peers = Set(accounts.filter { $0.service == account.service }.map(\.id))
+            let last = accountOrder.lastIndex(where: peers.contains)
+            accountOrder.insert(account.id, at: last.map { $0 + 1 } ?? accountOrder.endIndex)
+        }
+    }
+
     public func orderedAccounts(in services: [ServiceUsage], visibleOnly: Bool = false) -> [AccountUsage] {
         let accounts = services.flatMap(\.accounts)
         // Ignore obsolete IDs and duplicate order entries; append newly discovered accounts stably.

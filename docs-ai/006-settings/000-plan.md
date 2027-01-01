@@ -16,7 +16,7 @@ The menu and dashboard expose a few independent preferences. Users need one nati
 - Implement exactly the agreed settings with persistent changes applied immediately.
 - Preserve the native dashboard's system typography, controls, materials, and account identity.
 - Carry existing Live Usage and hidden-account preferences forward; continue remembering history choices and dock placement automatically.
-- Support account ordering across providers, retaining absent accounts' saved positions. Newly discovered accounts follow known accounts.
+- Support account ordering across providers, retaining absent accounts' saved positions. Newly discovered accounts follow known accounts (since [013](../013-managed-claude-accounts/001-action.md), the known accounts of their own service).
 - Keep stale, expired, future-dated, and absent quota readings unknown in both percentage styles.
 
 ### Non-goals

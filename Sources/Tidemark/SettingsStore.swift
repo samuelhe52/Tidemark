@@ -133,9 +133,9 @@ final class SettingsStore {
 
     func updateAccounts(_ services: [ServiceUsage]) {
         if self.services != services { self.services = services }
-        let known = Set(display.accountOrder)
-        let discovered = accounts.map(\.id).filter { !known.contains($0) }
-        if !discovered.isEmpty { display.accountOrder.append(contentsOf: discovered) }
+        var updated = display
+        updated.addNewAccounts(from: accounts)
+        if updated != display { display = updated }
     }
 
     var orderedAccounts: [AccountUsage] {
