@@ -178,8 +178,10 @@ extension MotionCurve {   // TidemarkAppearance/CompanionMotion.swift
 
 The panel shows every quota window for each visible account: percent remaining
 (or used, as chosen in Settings) and a reset countdown or local clock time.
-Clock labels show only the time today and add the month and day otherwise, even
-across New Year. The tooltip includes the full date, source and age.
+When the reading, reset and window length are known, a tick crosses the ring at
+even pace: time elapsed in used mode, time remaining in left mode. The tooltip
+gives that percentage alongside the full reset date, source and age. Clock labels
+show only the time today and add the month and day otherwise, even across New Year.
 [012](../012-quota-pace/000-plan.md) adds an estimated exhaustion time below
 the reset for fast or rapid weekly usage and rapid five-hour usage.
 Below the quotas, CC Switch history shows tokens and an estimated API-equivalent

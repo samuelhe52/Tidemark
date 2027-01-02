@@ -88,6 +88,7 @@ final class DashboardView: NSView {
     private struct WindowPresentation: Hashable {
         let name: String
         let remaining: Double?
+        let evenPaceRemaining: Double?
         let percentageStyle: QuotaPercentageStyle
         let status: String
         let warning: Warning?
@@ -510,6 +511,7 @@ final class DashboardView: NSView {
         let name = QuotaText.windowName(window)
         let status: String
         let detail: String
+        var evenPaceRemaining: Double?
         var warning: WindowPresentation.Warning?
         var forecast = ""
         switch window.freshness(at: now) {
@@ -533,6 +535,10 @@ final class DashboardView: NSView {
                 window.usedPercent == nil
                 ? String(localized: "No percentage reported") : String(localized: "Reading time is in the future")
         case .current, .aging:
+            // Even pace follows the clock, not the observation time used for the forecast.
+            if let reset = window.resetsAt, let duration = window.duration, duration > 0 {
+                evenPaceRemaining = min(100, 100 * reset.timeIntervalSince(now) / duration)
+            }
             status =
                 window.resetsAt.map { QuotaText.resetTime($0, style: preferences.resetTimeStyle, now: now) }
                 ?? ""
@@ -554,14 +560,17 @@ final class DashboardView: NSView {
         let value =
             remaining.map { QuotaText.percentageDescription($0, style: preferences.percentageStyle) }
             ?? String(localized: "Unknown")
+        let evenPace = evenPaceRemaining.map {
+            String(localized: "Even pace: \(QuotaText.percentageDescription($0, style: preferences.percentageStyle))")
+        }
         let description = [
-            name, value, remaining == nil || preferences.resetTimeStyle == .countdown ? status : "",
+            name, value, evenPace ?? "", remaining == nil || preferences.resetTimeStyle == .countdown ? status : "",
             detail, forecast, source
         ]
         .filter { !$0.isEmpty }.joined(separator: ", ")
         return WindowPresentation(
-            name: name, remaining: remaining, percentageStyle: preferences.percentageStyle, status: status,
-            warning: warning, description: description)
+            name: name, remaining: remaining, evenPaceRemaining: evenPaceRemaining,
+            percentageStyle: preferences.percentageStyle, status: status, warning: warning, description: description)
     }
 
     private static let tileSpacing: CGFloat = 8
@@ -614,7 +623,9 @@ final class DashboardView: NSView {
             return label
         }
 
-        let ring = QuotaRingView(remaining: presentation.remaining, style: presentation.percentageStyle)
+        let ring = QuotaRingView(
+            remaining: presentation.remaining, evenPaceRemaining: presentation.evenPaceRemaining,
+            style: presentation.percentageStyle)
         let text = Self.column(spacing: presentation.warning == nil ? 3 : 1)
         let name = line(
             presentation.name, size: 11, weight: .medium, color: .labelColor,
