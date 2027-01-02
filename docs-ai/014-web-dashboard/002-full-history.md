@@ -29,7 +29,7 @@ App types and model names are now the only free-form text that leaves the Mac. A
 | Arrow keys move through the marks, and a tap keeps the details open. | Hover alone would leave phones and keyboards without the numbers. |
 | Product logos come from `@lobehub/icons-static-svg` and interface icons from Lucide. | SF Symbols are licensed for apps on Apple platforms, not for websites. |
 
-Bucket labels are parsed and formatted as UTC so that a viewer in another time zone sees the Mac's hours. The page says so only when the two clocks differ.
+Bucket labels are parsed and formatted as UTC so that a viewer in another time zone sees the Mac's hours. The page says so only when the current hour has another name there; it cannot detect a half-hour difference within the same hour.
 
 ## Evidence
 

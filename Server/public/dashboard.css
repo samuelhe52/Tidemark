@@ -175,6 +175,7 @@ dt::before { content: ''; display: inline-block; width: 8px; height: 8px; margin
 .cell[data-level="2"] { background: color-mix(in oklab, var(--tide) 54%, var(--surface)); }
 .cell[data-level="3"] { background: color-mix(in oklab, var(--tide) 76%, var(--surface)); }
 .cell[data-level="4"] { background: var(--tide); }
+.cell.spacer { visibility: hidden; }
 .cell.on { outline: 2px solid var(--ink); outline-offset: 1px; }
 .legend { grid-column: 1 / -1; display: flex; align-items: center; justify-content: end; gap: 3px; margin-top: 6px; font-size: 11.5px; color: var(--soft); }
 .legend .cell { width: 11px; }

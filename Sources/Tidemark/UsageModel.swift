@@ -59,6 +59,9 @@ final class UsageModel {
             Task { @MainActor in
                 guard let self, !self.isSuspended else { return }
                 self.webDashboard.minuteElapsed()
+                // A refresh can wait on a Keychain prompt for as long as nobody is at the Mac. Upload the
+                // last reading then, or the web dashboard would stop while it is needed most.
+                if self.usageLoad.isRunning { self.uploadIfReady() }
                 self.refresh(userInitiated: false)
             }
         }
@@ -132,7 +135,7 @@ final class UsageModel {
     }
 
     private func uploadIfReady() {
-        guard timer != nil, !isSuspended, webDashboard.isDue, refreshedAt != nil, !usageLoad.isRunning else { return }
+        guard timer != nil, !isSuspended, webDashboard.isDue, refreshedAt != nil else { return }
         webDashboard.publish(usage, preferences: settings.display)
     }
 

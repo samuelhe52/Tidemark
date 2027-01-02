@@ -56,7 +56,7 @@ function count(value) {
 function row(value) {
   return Array.isArray(value) && value.length === 7
     && typeof value[0] === "string" && value[0].length <= 400
-    && typeof value[2] === "number" && value[2] >= 0
+    && Number.isFinite(value[2]) && value[2] >= 0
     && value.every((item, index) => index === 0 || index === 2 || count(item));
 }
 

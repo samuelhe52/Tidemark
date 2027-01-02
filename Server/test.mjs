@@ -43,7 +43,7 @@ function fixture(t) {
   }
   async function put(value, authorization = bearer) {
     const response = await fetch(origin + "/v1/snapshot", {
-      method: "PUT", headers: { authorization, "content-type": "application/json" }, body: JSON.stringify(value),
+      method: "PUT", headers: { authorization, "content-type": "application/json" }, body: JSON.stringify(value).replaceAll('"overflow"', "1e999"),  // Parses as Infinity.
     });
     return response.status;
   }
@@ -116,7 +116,7 @@ test("bounds uploads and rejects extra fields and invalid nested data before sto
     { history: null }, { history: { ...history, ranges: { today: hours } } },
     week({ requests: [] }), week({ buckets: [] }), week({ buckets: range.buckets.toReversed() }),
     week({ buckets: [row("2026-02-30")] }), week({ models: [[...row("GPT-5.5"), "private"]] }),
-    week({ apps: [row("codex").with(6, -1)] }), { plans: [{ ...plan, email: "private" }] },
+    week({ apps: [row("codex").with(6, -1)] }), week({ apps: [row("codex").with(2, "overflow")] }), { plans: [{ ...plan, email: "private" }] },
     { plans: [{ ...plan, tier: "private" }] }, { plans: [plan, plan] },
     { plans: [{ ...plan, windows: [{ ...quota, label: "private" }] }] },
     { plans: [{ ...plan, windows: [{ ...quota, kind: "window_0" }] }] },
