@@ -327,7 +327,7 @@ const breakdown = row => fields.map(([kind, label]) => (
 ))
 
 const explain = (title, row) => ({
-  title, lead: `${exact.format(row.tokens)} tokens`, note: `${cost(row.cost)} · ${requests(row.requests)}`,
+  title, lead: `${compact.format(row.tokens)} tokens`, note: `${cost(row.cost)} · ${requests(row.requests)}`,
   rows: breakdown(row)
 })
 
