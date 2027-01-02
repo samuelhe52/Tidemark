@@ -503,18 +503,17 @@ function renderChart(animate) {
   text($('#readout'), busiest.tokens ? `Busiest ${titles[unit](busiest.time)} · ${summary(busiest)}` : '')
   $('#pager').hidden = !heat
 
-  const previous = selected
-  const before = plot?.key
-  const key = `${name} ${heat} ${page}`
+  const reading = plot?.key === `${name} ${heat}` ? plot.marks[selected]?.row.time : undefined
   select(null)
   chart.className = heat ? 'heat' : 'bars'
   drawnWidth = chart.clientWidth
   plot = (heat ? heatmap : barChart)(rows, { unit, title: titles[unit], peak: busiest.tokens })
-  plot.key = key
+  plot.key = `${name} ${heat}`
   chart.setAttribute('aria-label', `Tokens by ${unit}, ${rangeNames[name].toLowerCase()}. ${$('#readout').textContent}. Use the arrow keys to read each ${unit}.`)
   chart.classList.toggle('enter', animate)
-  // A live upload must not take away the mark being read.
-  if (before === key && previous !== null) select(previous)
+  // A live upload must not take away the mark being read. Find it by time: as hours pass, every
+  // index moves, and the oldest mark leaves the range.
+  if (reading !== undefined) select(plot.marks.findIndex(mark => mark.row.time === reading))
 }
 
 /** Clean axis steps: 1, 2, 2.5 or 5 times a power of ten. */
@@ -605,6 +604,13 @@ function heatmap(days, { title, peak }) {
     cells.append(node)
     return { node, row, title: title(row.time) }
   })
+  // A short history may not reach every weekday. Empty rows would collapse and shift the others
+  // away from where `at` looks for them.
+  for (let day = 1; day <= 7; day++) {
+    const spacer = element('div', 'cell spacer')
+    spacer.style.gridArea = `${day} / 1`
+    cells.append(spacer)
+  }
   const legend = element('div', 'legend')
   legend.setAttribute('aria-hidden', 'true')
   legend.append('Less')
