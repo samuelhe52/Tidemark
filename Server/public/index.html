@@ -3,7 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#0b1322">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#edf2f3" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0a1115" media="(prefers-color-scheme: dark)">
   <title>Tidemark · Usage</title>
   <link rel="icon" type="image/svg+xml" href="/icon.svg">
   <link rel="stylesheet" href="/dashboard.css">
@@ -11,23 +13,11 @@
 </head>
 <body>
   <header>
-    <div class="top row">
-      <svg class="soundings" viewBox="0 0 490 66" fill="none" aria-hidden="true" preserveAspectRatio="none">
-        <defs><path id="tide" d="M-8 12 C68 -36 121 53 195 21 S292 -8 348 15 S425 39 501 -10"/></defs>
-        <g stroke="#7aaff6" stroke-width=".8" opacity=".24">
-          <use href="#tide" y="-8"/><use href="#tide" y="-2"/><use href="#tide" y="4"/><use href="#tide" y="10"/>
-          <use href="#tide" y="16"/><use href="#tide" y="22"/><use href="#tide" y="28"/><use href="#tide" y="34"/>
-          <use href="#tide" y="40"/><use href="#tide" y="46"/><use href="#tide" y="52"/><use href="#tide" y="58"/>
-        </g>
-      </svg>
-      <h1><img src="/icon.svg" width="42" height="42" alt="">Tidemark <span>Usage</span></h1>
-      <div class="stamp" id="stamp">
-        <div>
-          <span id="connection" role="status">Connecting…</span>
-          <time id="synced"></time>
-        </div>
-        <button id="retry" hidden>Reconnect</button>
-      </div>
+    <h1><img src="/icon.svg" width="36" height="36" alt="">Tidemark</h1>
+    <div class="stamp" id="stamp">
+      <span id="connection" role="status">Connecting…</span>
+      <time id="synced"></time>
+      <button id="retry" hidden>Reconnect</button>
     </div>
   </header>
   <main>
@@ -37,106 +27,104 @@
       <noscript>Enable JavaScript to receive live usage updates.</noscript>
     </section>
 
-    <section id="plans" hidden>
-      <div class="row heading">
-        <h2>Plan usage</h2>
+    <section id="plans" aria-labelledby="plans-title" hidden>
+      <div class="heading">
+        <h2 id="plans-title">Plan usage</h2>
+        <span class="key" id="pace-key"><i></i>Even pace</span>
         <div class="switch" role="radiogroup" aria-label="Quota display" id="mode">
-          <label><input type="radio" name="quota-mode" value="used" checked><span>Used</span></label>
-          <label><input type="radio" name="quota-mode" value="remaining"><span>Remaining</span></label>
+          <label><input type="radio" name="mode" value="used" checked><span>Used</span></label>
+          <label><input type="radio" name="mode" value="remaining"><span>Left</span></label>
         </div>
       </div>
-      <div class="accounts"></div>
+      <div class="surface" id="accounts"></div>
       <p class="surface message" id="no-plans" hidden>No visible plans on the Mac.</p>
     </section>
 
-    <section class="surface tokens" hidden>
-      <div class="plot">
-        <div class="row">
-          <h2>Daily tokens</h2>
-          <div class="switch" role="radiogroup" aria-label="Date range" id="range">
-            <label><input type="radio" name="chart-range" value="7"><span>7 days</span></label>
-            <label><input type="radio" name="chart-range" value="14"><span>14 days</span></label>
-            <label><input type="radio" name="chart-range" value="30" checked><span>30 days</span></label>
-          </div>
+    <section id="usage" aria-labelledby="usage-title" hidden>
+      <div class="heading">
+        <h2 id="usage-title">Usage</h2>
+        <div class="switch" role="radiogroup" aria-label="Usage breakdown" id="view">
+          <label title="Over time"><input type="radio" name="view" value="time" checked><span><svg class="icon" aria-hidden="true"><use href="/icons.svg#chart-column"/></svg><b>Over time</b></span></label>
+          <label title="By app"><input type="radio" name="view" value="apps"><span><svg class="icon" aria-hidden="true"><use href="/icons.svg#layers"/></svg><b>By app</b></span></label>
+          <label title="By model"><input type="radio" name="view" value="models"><span><svg class="icon" aria-hidden="true"><use href="/icons.svg#cpu"/></svg><b>By model</b></span></label>
         </div>
-        <p id="no-history" hidden>Token history was unavailable on the Mac for this upload.</p>
-        <div id="history">
-          <div class="summary">
-            <data class="big" id="total"></data>
-            <span class="average"><data id="average"></data> per day <span id="dates"></span></span>
-          </div>
-          <div class="chart">
-            <div class="grid" aria-hidden="true"><span></span><span></span><span></span><span>0</span></div>
-            <div class="bars" role="radiogroup" aria-label="Tokens by day"></div>
-          </div>
+        <div class="switch" role="radiogroup" aria-label="Usage range" id="range">
+          <label title="Today"><input type="radio" name="range" value="today" aria-label="Today"><span>Today</span></label>
+          <label title="Last 24 hours"><input type="radio" name="range" value="24h" aria-label="Last 24 hours"><span>24h</span></label>
+          <label title="7 days"><input type="radio" name="range" value="7d" aria-label="7 days"><span>7d</span></label>
+          <label title="14 days"><input type="radio" name="range" value="14d" aria-label="14 days"><span>14d</span></label>
+          <label title="30 days"><input type="radio" name="range" value="30d" aria-label="30 days" checked><span>30d</span></label>
+          <label title="All time"><input type="radio" name="range" value="all" aria-label="All time"><span>All</span></label>
         </div>
       </div>
-      <aside class="inspect" aria-label="Selected day">
-        <div class="row">
-          <div class="day-nav">
-            <button id="previous" aria-label="Previous day"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m10 3-5 5 5 5"/></svg></button>
-            <h3 class="when" aria-live="polite"><time></time></h3>
-            <button id="next" aria-label="Next day"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg></button>
+      <p class="surface message" id="no-history" hidden>The last upload had no usage history. Tidemark reads it from CC Switch on the Mac.</p>
+      <div class="surface" id="history">
+        <div class="summary">
+          <div class="total">
+            <p class="span" id="span"></p>
+            <p class="amount"><strong id="total"></strong> tokens</p>
+            <p class="cost"><b id="cost"></b><span id="requests"></span></p>
           </div>
-          <span class="faint">Mac date · All apps</span>
+          <div class="mix">
+            <div class="mix-bar" id="mix" aria-hidden="true"><i data-kind="cacheRead"></i><i data-kind="input"></i><i data-kind="cacheWrite"></i><i data-kind="output"></i></div>
+            <dl id="kinds"></dl>
+          </div>
         </div>
-        <div class="day-count"><data class="big" id="day-total"></data> tokens</div>
-        <div class="mix" aria-hidden="true"><i class="read"></i><i class="input"></i><i class="write"></i><i class="output"></i></div>
-        <dl>
-          <div class="kind read"><dt>Cache read</dt><dd><data id="cacheRead"></data></dd></div>
-          <div class="kind input"><dt>Input</dt><dd><data id="input"></data></dd></div>
-          <div class="kind write"><dt>Cache write</dt><dd><data id="cacheWrite"></data></dd></div>
-          <div class="kind output"><dt>Output</dt><dd><data id="output"></data></dd></div>
-        </dl>
-      </aside>
+        <div class="stage">
+          <div class="caption" id="caption">
+            <p id="readout"></p>
+            <div class="pager" id="pager">
+              <span id="weeks"></span>
+              <button id="older" aria-label="Earlier usage" title="Earlier usage"><svg class="icon" aria-hidden="true"><use href="/icons.svg#chevron-left"/></svg></button>
+              <button id="newer" aria-label="Later usage" title="Later usage"><svg class="icon" aria-hidden="true"><use href="/icons.svg#chevron-right"/></svg></button>
+            </div>
+            <div class="switch small" role="radiogroup" aria-label="All-time chart" id="scale">
+              <label><input type="radio" name="scale" value="days" checked><span>Days</span></label>
+              <label><input type="radio" name="scale" value="months"><span>Months</span></label>
+            </div>
+          </div>
+          <div id="chart" tabindex="0" role="group"></div>
+          <ol id="groups"></ol>
+          <p class="empty" id="empty"></p>
+        </div>
+      </div>
+      <p class="notes" id="notes"></p>
     </section>
   </main>
 
+  <div id="tip" aria-hidden="true"></div>
+  <p id="live" class="hidden" aria-live="polite"></p>
+
   <template id="plan-template">
-    <article class="surface account">
-      <div class="row">
-        <h3 class="provider">
-          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
-            <path class="burst" stroke-width="2.35" d="M12 2v20M2 12h20M3.34 7l17.32 10M7 3.34l10 17.32M17 3.34 7 20.66M20.66 7 3.34 17"/>
-            <g class="terminal" stroke-width="1.9"><rect x="2.4" y="3.2" width="19.2" height="17.6" rx="6"/><path d="m7 9 3.5 3L7 15m6.2-.2h3.5"/></g>
-            <path class="star" fill="currentColor" d="M12 1Q13 11 23 12Q13 13 12 23Q11 13 1 12Q11 11 12 1"/>
-          </svg>
-          <span class="name"></span><span class="tier"></span>
-        </h3>
-        <time class="age faint"></time>
+    <article class="plan">
+      <div class="who">
+        <svg class="icon" aria-hidden="true"><use/></svg>
+        <div>
+          <h3></h3>
+          <p class="faint"></p>
+        </div>
       </div>
       <div class="windows"></div>
-      <p class="no-windows" hidden>No quota windows reported.</p>
     </article>
   </template>
   <template id="window-template">
-    <div class="window">
-      <div class="orb" role="img">
-        <div class="lens">
-          <div class="water">
-            <svg viewBox="0 0 72 12" preserveAspectRatio="none" aria-hidden="true">
-              <path d="M0 5 Q9 0 18 5T36 5T54 5T72 5V12H0Z"/>
-              <path d="M0 8 Q9 13 18 8T36 8T54 8T72 8V12H0Z"/>
-            </svg>
-          </div>
-        </div>
-        <span class="pct"><span></span><small>%</small></span>
-      </div>
-      <div class="details">
-        <h4></h4>
-        <small class="problem"></small>
-        <small class="reset-label"></small>
-        <time class="reset"></time>
-        <time class="age faint"></time>
-      </div>
+    <div class="window" tabindex="0" role="group">
+      <div class="reading"><h4></h4><span class="percent"></span></div>
+      <div class="gauge"><i class="fill"></i><i class="pace"></i></div>
+      <p class="reset faint"></p>
+      <p class="forecast" hidden><svg class="icon" aria-hidden="true"><use/></svg><span></span></p>
     </div>
   </template>
-  <template id="day-template">
-    <label class="day">
-      <input type="radio" name="day">
-      <span class="track"><i></i></span>
-      <span class="tick" aria-hidden="true"></span>
-    </label>
+  <template id="group-template">
+    <li class="group" tabindex="0">
+      <svg class="icon" aria-hidden="true"><use/></svg>
+      <span class="name"></span>
+      <span class="share" aria-hidden="true"><i></i></span>
+      <span class="percent"></span>
+      <span class="tokens"></span>
+      <span class="money"></span>
+      <span class="count"></span>
+    </li>
   </template>
 </body>
 </html>
