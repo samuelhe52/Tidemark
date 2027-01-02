@@ -222,7 +222,7 @@ struct UsageProxyTests {
             do {
                 var request = URLRequest(url: target)
                 if target == renewal { request.httpMethod = "POST" }
-                _ = try await transport.data(for: request)
+                _ = try await transport.data(for: request, followRedirects: true)
                 Issue.record("The rejecting proxy should fail the request")
             } catch {}
             #expect(readLine(reader) == "CONNECT \(target.host!):443 HTTP/1.1")

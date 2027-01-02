@@ -1,0 +1,26 @@
+[Unit]
+Description=Tidemark usage dashboard
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/node /opt/tidemark-dashboard/tidemark.mjs
+Restart=on-failure
+RestartSec=5s
+DynamicUser=yes
+StateDirectory=tidemark
+StateDirectoryMode=0700
+UMask=0077
+LoadCredential=upload.key:/etc/tidemark/upload.key
+LoadCredential=view.key:/etc/tidemark/view.key
+Environment=TIDEMARK_UPLOAD_KEY_FILE=%d/upload.key
+Environment=TIDEMARK_VIEW_PASSWORD_FILE=%d/view.key
+Environment=TIDEMARK_DATA_DIR=/var/lib/tidemark
+EnvironmentFile=-/etc/tidemark/dashboard.env
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

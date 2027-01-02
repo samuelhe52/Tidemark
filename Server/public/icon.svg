@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Adapted from Design/AppIcon.svg for the small sizes in the header and browser tab. -->
+  <defs>
+    <linearGradient id="tile" x2="0" y2="1">
+      <stop stop-color="#241a5e"/><stop offset="1" stop-color="#0a1430"/>
+    </linearGradient>
+    <radialGradient id="halo">
+      <stop offset=".7" stop-color="#6fd3ff" stop-opacity=".28"/><stop offset="1" stop-color="#6fd3ff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="sky" cx=".4" cy=".25" r=".85">
+      <stop stop-color="#4a3fa8"/><stop offset=".65" stop-color="#231a66"/><stop offset="1" stop-color="#120c3a"/>
+    </radialGradient>
+    <linearGradient id="back" x2="0" y2="1">
+      <stop stop-color="#a8f8de"/><stop offset=".4" stop-color="#5fd0e8"/><stop offset="1" stop-color="#2b6fd6"/>
+    </linearGradient>
+    <linearGradient id="front" x2="0" y2="1">
+      <stop stop-color="#7b93ff"/><stop offset=".45" stop-color="#3b3fc4"/><stop offset="1" stop-color="#1a1460"/>
+    </linearGradient>
+    <radialGradient id="shine">
+      <stop stop-color="white" stop-opacity=".5"/><stop offset="1" stop-color="white" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim" x2="0" y2="1">
+      <stop stop-color="white" stop-opacity=".85"/><stop offset=".5" stop-color="#cfe8ff" stop-opacity=".25"/><stop offset="1" stop-color="#7ef0e0" stop-opacity=".7"/>
+    </linearGradient>
+    <clipPath id="orb"><circle cx="512" cy="512" r="290"/></clipPath>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#tile)"/>
+  <circle cx="512" cy="512" r="380" fill="url(#halo)"/>
+  <circle cx="512" cy="512" r="300" fill="#070418" fill-opacity=".55"/>
+  <g clip-path="url(#orb)">
+    <circle cx="512" cy="512" r="290" fill="url(#sky)"/>
+    <path d="M222 430H802" stroke="#fff1d6" stroke-width="12" stroke-opacity=".5"/>
+    <path d="M150 492q50-36 100 0t100 0 100 0 100 0 100 0 100 0 100 0V840H150Z" fill="url(#back)"/>
+    <path d="M140 600q50 40 100 0t100 0 100 0 100 0 100 0 100 0 100 0V840H140Z" fill="url(#front)" stroke="#dbe9ff" stroke-opacity=".6" stroke-width="7"/>
+    <path d="M456 662h40m16 0h56m-94 28h78" stroke="#fff6e8" stroke-opacity=".6" stroke-width="9" stroke-linecap="round"/>
+    <ellipse cx="410" cy="340" rx="136" ry="68" transform="rotate(-32 410 340)" fill="url(#shine)"/>
+  </g>
+  <circle cx="512" cy="512" r="290" fill="none" stroke="url(#rim)" stroke-width="10"/>
+</svg>

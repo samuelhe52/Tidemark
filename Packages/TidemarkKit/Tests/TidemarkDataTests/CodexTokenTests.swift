@@ -407,7 +407,7 @@ private actor PausedRenewalTransport: HTTPTransport {
 
     init(answer: Data) { self.answer = answer }
 
-    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+    func data(for request: URLRequest, followRedirects: Bool) async throws -> (Data, HTTPURLResponse) {
         count += 1
         await withCheckedContinuation { continuation in
             self.continuation = continuation

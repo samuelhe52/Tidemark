@@ -147,7 +147,7 @@ struct CodexOAuthClient: Sendable {
         request.setValue("codex-cli", forHTTPHeaderField: "User-Agent")
         request.httpBody = body
         request.timeoutInterval = 15
-        let (data, response) = try await environment.transport.data(for: request)
+        let (data, response) = try await environment.transport.data(for: request, followRedirects: true)
         return Answer(
             status: response.statusCode, body: QuotaParser.object(data) ?? [:],
             retryAfter: response.value(forHTTPHeaderField: "Retry-After"))
