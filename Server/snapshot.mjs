@@ -1,9 +1,12 @@
-// This is a wire allowlist, not the provider's response schema. In particular,
-// new labels and account details must never become publishable by default. (docs-ai 014)
+// This is a wire allowlist, not the provider's response schema. In particular, account
+// details must never become publishable by default. App types and model names are the only
+// free-form text. (docs-ai 014.002)
+export const snapshotVersion = 2;
 const services = new Set(["claude", "codex", "gemini"]);
 const tiers = new Set([
   "free", "go", "plus", "pro", "prolite", "max", "team", "business", "enterprise", "edu",
 ]);
+const ranges = ["today", "24h", "7d", "14d", "30d", "all"];
 const kinds = new Set([
   "five_hour", "seven_day", "30_day", "seven_day_opus", "seven_day_sonnet", "seven_day_fable",
   "five_hour_gemini", "seven_day_gemini", "five_hour_3p", "seven_day_3p", "primary", "secondary",
@@ -21,12 +24,19 @@ function timestamp(value) {
 }
 
 function quota(window) {
-  return only(window, ["kind", "observedAt", "usedPercent", "resetsAt"])
+  return only(window, ["kind", "observedAt", "usedPercent", "resetsAt", "durationSeconds", "forecast"])
     && (kinds.has(window.kind) || (typeof window.kind === "string" && /^window_[1-9]\d{0,8}$/.test(window.kind)))
     && timestamp(window.observedAt)
     && (window.resetsAt === undefined || timestamp(window.resetsAt))
     && (window.usedPercent === undefined || (typeof window.usedPercent === "number"
-      && window.usedPercent >= 0 && window.usedPercent <= 100));
+      && window.usedPercent >= 0 && window.usedPercent <= 100))
+    && (window.durationSeconds === undefined || (count(window.durationSeconds) && window.durationSeconds > 0))
+    && (window.forecast === undefined || forecast(window.forecast));
+}
+
+function forecast(value) {
+  return only(value, ["pace", "runsOutAt"]) && (value.pace === "fast" || value.pace === "rapid")
+    && timestamp(value.runsOutAt);
 }
 
 function plans(values) {
@@ -42,26 +52,42 @@ function count(value) {
   return Number.isSafeInteger(value) && value >= 0;
 }
 
-function history(days) {
-  if (!Array.isArray(days) || days.length !== 30) return false;
-  let previous;
-  for (const day of days) {
-    if (!only(day, ["date", "input", "output", "cacheWrite", "cacheRead"])
-      || !count(day.input) || !count(day.output) || !count(day.cacheWrite) || !count(day.cacheRead)
-      || typeof day.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day.date)) return false;
-    // Treat Mac calendar labels as UTC midnights only for checking adjacency across DST.
-    const time = Date.parse(day.date);
-    if (!Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== day.date
-      || (previous !== undefined && time - previous !== 86_400_000)) return false;
-    previous = time;
-  }
-  return true;
+// [label, requests, cost, input, output, cacheWrite, cacheRead]
+function row(value) {
+  return Array.isArray(value) && value.length === 7
+    && typeof value[0] === "string" && value[0].length <= 400
+    && typeof value[2] === "number" && value[2] >= 0
+    && value.every((item, index) => index === 0 || index === 2 || count(item));
+}
+
+// A Mac wall-clock date, with a time for hours. An hour repeats when daylight saving time ends.
+function buckets(values) {
+  if (!Array.isArray(values) || !values.length || !values.every(row)) return false;
+  let previous = "";
+  return values.every(([start]) => {
+    if (!/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(start) || start < previous) return false;
+    previous = start;
+    const time = new Date(start.length === 10 ? start : `${start}Z`);
+    return Number.isFinite(time.getTime()) && time.toISOString().startsWith(start);
+  });
+}
+
+function history(value) {
+  return only(value, ["latestRecordAt", "ranges"])
+    && (value.latestRecordAt === undefined || timestamp(value.latestRecordAt))
+    && only(value.ranges, ranges)
+    && ranges.every(name => {
+      const range = value.ranges[name];
+      return only(range, ["buckets", "apps", "models", "days"]) && buckets(range.buckets)
+        && [range.apps, range.models].every(groups => Array.isArray(groups) && groups.every(row))
+        && (name === "all" ? buckets(range.days) : range.days === undefined);
+    });
 }
 
 export function validSnapshot(value) {
-  return only(value, ["version", "capturedAt", "intervalSeconds", "plans", "days"])
-    && value.version === 1 && timestamp(value.capturedAt) && value.intervalSeconds === 300
-    && plans(value.plans) && (value.days === undefined || history(value.days));
+  return only(value, ["version", "capturedAt", "intervalSeconds", "plans", "history"])
+    && value.version === snapshotVersion && timestamp(value.capturedAt) && value.intervalSeconds === 300
+    && plans(value.plans) && (value.history === undefined || history(value.history));
 }
 
 export function validRecord(value) {

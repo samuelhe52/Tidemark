@@ -81,21 +81,6 @@ struct UsageHistoryTests {
         #expect(month.buckets[5].totals.totalTokens == 110)  // 2026-10-10
         #expect(month.buckets[29].totals.totalTokens == 1020)  // today
 
-        // Only the four disjoint counts for each Mac date can leave the device.
-        let snapshot = WebSnapshot(
-            capturedAt: Self.now, services: [], preferences: .init(), month: month, calendar: Self.calendar)
-        let payload = try JSONSerialization.jsonObject(with: JSONEncoder().encode(snapshot)) as? [String: Any]
-        let days = try #require(payload?["days"] as? [[String: Any]])
-        try #require(days.count == 30)
-        #expect(days.first?["date"] as? String == "2026-10-05")
-        #expect(days[5]["input"] as? Int == 100)
-        let todayCounts = try #require(days.last)
-        #expect(todayCounts["date"] as? String == "2026-11-03")
-        #expect(Set(todayCounts.keys) == ["date", "input", "output", "cacheWrite", "cacheRead"])
-        #expect(todayCounts["input"] as? Int == 400)
-        #expect(todayCounts["cacheRead"] as? Int == 600)
-        #expect(todayCounts["output"] as? Int == 20)
-
         // Today has no whole rollup day and excludes yesterday's detail rows; it shows every hour.
         let today = try read(fixture, .today).get()
         #expect(today.apps.map(\.key) == ["codex"])
@@ -123,6 +108,19 @@ struct UsageHistoryTests {
         #expect(all.days[17].totals.totalTokens == 50)  // Oct 11 rollup
         #expect(all.days[39].totals.totalTokens == 10)  // deduplicated Nov 2 detail
         #expect(all.days[38].totals.isEmpty == true)
+
+        // The web dashboard gets the same groups and buckets under Mac wall-clock labels.
+        let histories = try UsageHistoryRange.allCases.map { try read(fixture, $0).get() }
+        let snapshot = WebSnapshot(
+            capturedAt: Self.now, services: [], preferences: .init(), history: histories, calendar: Self.calendar)
+        let payload = try JSONSerialization.jsonObject(with: JSONEncoder().encode(snapshot)) as? [String: Any]
+        let web = try #require((payload?["history"] as? [String: Any])?["ranges"] as? [String: [String: [[Any]]]])
+        #expect(Set(web.keys) == ["today", "24h", "7d", "14d", "30d", "all"])
+        #expect(web["today"]?["buckets"]?[10] as NSArray? == ["2026-11-03T10:00", 1, 2, 400, 20, 0, 600])
+        #expect(web["30d"]?["apps"]?.first as NSArray? == ["codex", 1, 2, 400, 20, 0, 600])
+        #expect(web["30d"]?["models"]?.map { $0[0] as? String } == ["gpt", "m"])
+        #expect(web["all"]?["days"]?.count == 41)
+        #expect(web["all"]?["days"]?.last?.first as? String == "2026-11-03")
         #expect(month.days.isEmpty)
     }
 

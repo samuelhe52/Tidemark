@@ -273,7 +273,7 @@ struct WebDashboardSettingsView: View {
                 Text("Web Dashboard")
             } footer: {
                 Text(
-                    "Every 5 minutes, Tidemark sends plan usage for visible accounts and 30 days of daily token totals for all accounts, even hidden ones. Request logs, email addresses and account IDs stay on this Mac."
+                    "Every 5 minutes, Tidemark sends plan usage for visible accounts, and all-time token, cost and request totals by app and model for all accounts, even hidden ones. Request logs, email addresses and account IDs stay on this Mac."
                 )
             }
             Section {

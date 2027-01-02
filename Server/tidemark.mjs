@@ -6,9 +6,10 @@ import {
 import { createServer } from "node:http";
 import { join, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { validRecord, validSnapshot } from "./snapshot.mjs";
+import { snapshotVersion, validRecord, validSnapshot } from "./snapshot.mjs";
 
-const maxBytes = 64 * 1024;
+// All-time history takes 32 KB for 10 months of use. This leaves room for the 20 years the Mac can send.
+const maxBytes = 1024 * 1024;
 const publicDir = realpathSync(new URL("./public/", import.meta.url));
 const assets = new Map([
   ["/", "index.html", "text/html"],
@@ -47,6 +48,8 @@ function load(path) {
   if (!file) return null;
   if (!file.isFile() || (file.mode & 0o077) || file.size > 2 * maxBytes) throw new Error("Unsafe state file");
   const record = JSON.parse(readFileSync(path, "utf8"));
+  // An upgrade starts empty; the next upload replaces the old record within minutes.
+  if (record?.snapshot?.version < snapshotVersion) return null;
   if (!validRecord(record)) throw new Error("Invalid stored snapshot");
   return record;
 }

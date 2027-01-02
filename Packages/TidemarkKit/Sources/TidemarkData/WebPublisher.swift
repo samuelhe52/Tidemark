@@ -53,12 +53,10 @@ public actor WebPublisher {
             Data(key.utf8), service: Self.keychainService, account: origin.url.absoluteString)
     }
 
-    /// Reuse a 30-day read from the companion if available.
-    ///
-    /// A failed read omits history; no read for that range requires a separate one.
+    /// Sends the visible plans and the history of every range. A failed history read omits all of it.
     public func upload(
         to origin: DashboardOrigin, services: [ServiceUsage], preferences: QuotaDisplayPreferences,
-        month: Result<UsageHistory, UsageHistoryIssue>? = nil, calendar: Calendar = .current
+        calendar: Calendar = .current
     ) async -> Result<Date, WebUploadIssue> {
         guard !Task.isCancelled else { return .failure(.network) }
         guard
@@ -67,19 +65,10 @@ public actor WebPublisher {
             let key = String(data: data, encoding: .utf8), Self.isValidKey(key)
         else { return .failure(.keychain) }
         let now = environment.now()
-        let history: UsageHistory?
-        switch month {
-        case .failure:
-            history = nil
-        case .success(let current)
-        where current.range == .thirtyDays && calendar.isDate(current.interval.end, inSameDayAs: now):
-            history = current
-        default:
-            history = try? UsageHistoryReader(environment: environment).read(.thirtyDays, now: now, calendar: calendar)
-                .get()
-        }
+        let reader = UsageHistoryReader(environment: environment)
+        let history = try? UsageHistoryRange.allCases.map { try reader.read($0, now: now, calendar: calendar).get() }
         let snapshot = WebSnapshot(
-            capturedAt: now, services: services, preferences: preferences, month: history, calendar: calendar)
+            capturedAt: now, services: services, preferences: preferences, history: history, calendar: calendar)
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         var request = URLRequest(url: origin.url.appending(path: "v1/snapshot"))
