@@ -174,7 +174,7 @@ struct UsageHistoryTests {
     }
 
     /// The columns Tidemark reads, with CC Switch's names and defaults.
-    private func makeDatabase(_ fixture: Fixture, rollups: [String], logs: [String]) throws {
+    func makeDatabase(_ fixture: Fixture, rollups: [String], logs: [String]) throws {
         let directory = fixture.home.appending(path: ".cc-switch")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var db: OpaquePointer?

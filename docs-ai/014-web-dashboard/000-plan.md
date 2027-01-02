@@ -21,7 +21,7 @@ The maintainer answered the interactive plan on 2027-01-02:
 
 ## Data boundary
 
-One Mac replaces one snapshot with `PUT /v1/snapshot`. Only an explicit set of fields crosses this boundary. *([002](002-full-history.md) replaces version 1 with version 2 and permits model usage, cost and request counts.)* In version 1, the upload contains neither identifiers, contact details, arbitrary provider text, provider secrets, logs, per-request timestamps, prompts, model usage, prices nor request counts. A quota scope such as the weekly Sonnet limit is part of the quota, not a breakdown of requests.
+One Mac maintains one snapshot at `/v1/snapshot`. Full `PUT` on every upload is superseded by [003](003-incremental-uploads.md). Only an explicit set of fields crosses this boundary. *([002](002-full-history.md) replaces version 1 with version 2 and permits model usage, cost and request counts.)* In version 1, the upload contains neither identifiers, contact details, arbitrary provider text, provider secrets, logs, per-request timestamps, prompts, model usage, prices nor request counts. A quota scope such as the weekly Sonnet limit is part of the quota, not a breakdown of requests.
 
 Version 1 uses JSON. The optional fields below are absent when unknown. All timestamps are UTC ISO 8601, and a date without a time is a Gregorian date on the Mac.
 
@@ -39,3 +39,4 @@ Exercise the privacy filter, history across dates, missing history, transport fa
 ## Amendments
 
 - Updated 2027-01-02: Upload every range with apps, models, cost and requests — see [002-full-history.md](002-full-history.md)
+- Updated 2027-01-02: Compress uploads and send history changes against the last acknowledged snapshot — see [003-incremental-uploads.md](003-incremental-uploads.md)

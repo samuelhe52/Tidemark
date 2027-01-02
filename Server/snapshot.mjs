@@ -84,6 +84,50 @@ function history(value) {
     });
 }
 
+// Each changed series is the new order, mixing literal rows with [start, count]
+// runs from the acknowledged series. A repeated hour or model name isn't an ID.
+// No base row may be copied twice: a tiny patch must not amplify a large history.
+function expandRows(changes, base) {
+  if (!Array.isArray(changes)) return null;
+  const used = new Uint8Array(base.length);
+  const result = [];
+  for (const item of changes) {
+    if (row(item)) {
+      result.push(item);
+      continue;
+    }
+    if (!Array.isArray(item) || item.length !== 2) return null;
+    const [start, length] = item;
+    if (!count(start) || !count(length) || !length || start + length > base.length) return null;
+    for (let i = start; i < start + length; i++) {
+      if (used[i]) return null;
+      used[i] = 1;
+      result.push(base[i]);
+    }
+  }
+  return result;
+}
+
+// Only ranges are incremental. Missing history clears it; when it returns, the
+// client supplies every series. Always validate the resulting full snapshot.
+export function expandPatch(patch, base) {
+  if (!base.history || patch?.history === undefined) return patch;
+  const changes = patch.history?.ranges;
+  if (!only(changes, ranges)) return null;
+  const next = { ...base.history.ranges };
+  for (const [name, series] of Object.entries(changes)) {
+    const previous = base.history.ranges[name];
+    if (!only(series, Object.keys(previous))) return null;
+    next[name] = { ...previous };
+    for (const [key, items] of Object.entries(series)) {
+      const rows = expandRows(items, previous[key]);
+      if (!rows) return null;
+      next[name][key] = rows;
+    }
+  }
+  return { ...patch, history: { ...patch.history, ranges: next } };
+}
+
 export function validSnapshot(value) {
   return only(value, ["version", "capturedAt", "intervalSeconds", "plans", "history"])
     && value.version === snapshotVersion && timestamp(value.capturedAt) && value.intervalSeconds === 300

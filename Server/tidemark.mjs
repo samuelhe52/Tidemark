@@ -1,4 +1,4 @@
-import { randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import {
   lstatSync, mkdirSync, readFileSync, realpathSync,
   renameSync, rmSync, writeFileSync,
@@ -6,7 +6,8 @@ import {
 import { createServer } from "node:http";
 import { join, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { snapshotVersion, validRecord, validSnapshot } from "./snapshot.mjs";
+import { gunzipSync } from "node:zlib";
+import { expandPatch, snapshotVersion, validRecord, validSnapshot } from "./snapshot.mjs";
 
 // All-time history takes 32 KB for 10 months of use. This leaves room for the 20 years the Mac can send.
 const maxBytes = 1024 * 1024;
@@ -61,12 +62,17 @@ function send(stream, message) {
   else stream.write(message);
 }
 
+function snapshotTag(json) {
+  return `"${createHash("sha256").update(json).digest("hex")}"`;
+}
+
 function dashboard(directory) {
   if (!directory?.trim()) throw new Error("Missing data directory");
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const dir = privatePath(directory);
   const path = join(dir, "snapshot.json");
   let latest = load(path);
+  let etag = latest && snapshotTag(JSON.stringify(latest.snapshot));
   let event = `data: ${JSON.stringify(latest)}\n\n`;
   const viewers = new Set();
 
@@ -82,16 +88,22 @@ function dashboard(directory) {
   }
 
   // One writer per data directory. Keep comparison through replacement synchronous:
-  // concurrent PUTs can finish reading in either order but cannot interleave commits.
-  function accept(snapshot) {
+  // uploads can finish reading in either order but cannot interleave commits.
+  function accept(snapshot, request) {
+    if (request.method === "PATCH") {
+      if (!latest || request.headers["if-match"] !== etag) return 412;
+      snapshot = expandPatch(snapshot, latest.snapshot);
+    }
     // A bad Mac clock must not lock out all subsequent uploads.
     if (!validSnapshot(snapshot) || Date.parse(snapshot.capturedAt) > Date.now() + 300_000) return 422;
     if (latest && Date.parse(snapshot.capturedAt) <= Date.parse(latest.snapshot.capturedAt)) {
       return isDeepStrictEqual(snapshot, latest.snapshot) ? 204 : 409;
     }
 
+    const body = JSON.stringify(snapshot);
+    if (Buffer.byteLength(body) > maxBytes) return 413;
     const record = { receivedAt: new Date().toISOString(), snapshot };
-    const json = JSON.stringify(record);
+    const json = `{"receivedAt":"${record.receivedAt}","snapshot":${body}}`;
     const temp = join(dir, `.${randomUUID()}.tmp`);
     try {
       writeFileSync(temp, json, { flag: "wx", mode: 0o600, flush: true });
@@ -101,21 +113,23 @@ function dashboard(directory) {
       throw error;
     }
     latest = record;
+    etag = snapshotTag(body);
     event = `data: ${json}\n\n`;
     broadcast(event);
     return 204;
   }
 
-  return { subscribe, accept, heartbeat: () => broadcast(": keepalive\n\n") };
+  return { subscribe, accept, get etag() { return etag; }, heartbeat: () => broadcast(": keepalive\n\n") };
 }
 
 function status(response, code) {
   response.writeHead(code).end();
 }
 
-function upload(request, response, accept) {
+function upload(request, response, state) {
   const type = request.headers["content-type"]?.split(";", 1)[0].trim().toLowerCase();
-  if (type !== "application/json") return status(response, 415);
+  const encoding = request.headers["content-encoding"]?.toLowerCase() ?? "identity";
+  if (type !== "application/json" || !["identity", "gzip"].includes(encoding)) return status(response, 415);
   if (Number(request.headers["content-length"]) > maxBytes) return status(response, 413);
 
   const chunks = [];
@@ -134,13 +148,16 @@ function upload(request, response, accept) {
     if (size > maxBytes) return;
     let snapshot;
     try {
-      const body = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, size);
+      let body = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, size);
+      if (encoding === "gzip") body = gunzipSync(body, { maxOutputLength: maxBytes });
       snapshot = JSON.parse(body.toString("utf8"));
-    } catch {
-      return status(response, 400);
+    } catch (error) {
+      return status(response, error.code === "ERR_BUFFER_TOO_LARGE" ? 413 : 400);
     }
     try {
-      status(response, accept(snapshot));
+      const code = state.accept(snapshot, request);
+      if (code === 204) response.setHeader("ETag", state.etag);
+      status(response, code);
     } catch {
       status(response, 500);
     }
@@ -157,12 +174,12 @@ export function createDashboardServer(env = process.env) {
     response.setHeader("Referrer-Policy", "no-referrer");
     response.setHeader("Cross-Origin-Resource-Policy", "same-origin");
 
-    if (request.method === "PUT" && request.url === "/v1/snapshot") {
+    if ((request.method === "PUT" || request.method === "PATCH") && request.url === "/v1/snapshot") {
       if (!authorized(request, "bearer", bearer)) {
         response.setHeader("WWW-Authenticate", "Bearer");
         return status(response, 401);
       }
-      return upload(request, response, state.accept);
+      return upload(request, response, state);
     }
     if (request.method !== "GET" && request.method !== "HEAD") return status(response, 404);
     if (!authorized(request, "basic", basic)) {

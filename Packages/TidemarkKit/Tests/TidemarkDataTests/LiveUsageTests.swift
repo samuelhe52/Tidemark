@@ -509,6 +509,12 @@ final class FakeTransport: HTTPTransport, @unchecked Sendable {
     private let lock = NSLock()
     private var storedRequests: [URLRequest] = []
     private var handler: @Sendable (URLRequest) -> (Int, Data) = { _ in (500, Data()) }
+    private var headers: [String: String] = [:]
+
+    var responseHeaders: [String: String] {
+        get { lock.withLock { headers } }
+        set { lock.withLock { headers = newValue } }
+    }
 
     var requests: [URLRequest] { lock.withLock { storedRequests } }
     var respond: @Sendable (URLRequest) -> (Int, Data) {
@@ -517,11 +523,11 @@ final class FakeTransport: HTTPTransport, @unchecked Sendable {
     }
 
     func data(for request: URLRequest, followRedirects: Bool) async throws -> (Data, HTTPURLResponse) {
-        let (status, body) = lock.withLock {
+        let ((status, body), fields) = lock.withLock {
             storedRequests.append(request)
-            return handler(request)
+            return (handler(request), headers)
         }
-        let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+        let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: fields)!
         return (body, response)
     }
 }

@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { gzipSync } from "node:zlib";
 import { createDashboardServer } from "./tidemark.mjs";
 
 function fixture(t) {
@@ -48,7 +49,13 @@ function fixture(t) {
     });
     return response.status;
   }
-  return { env, start, stop, get, put, bearer, basic };
+  function upload(method, value, headers = {}) {
+    return fetch(origin + "/v1/snapshot", {
+      method, headers: { authorization: bearer, "content-type": "application/json", "content-encoding": "gzip", ...headers },
+      body: Buffer.isBuffer(value) ? value : gzipSync(JSON.stringify(value)),
+    });
+  }
+  return { env, start, stop, get, put, upload, bearer, basic };
 }
 
 const capturedAt = "2026-01-30T15:00:00Z";
@@ -150,6 +157,78 @@ async function* events(response) {
     }
   }
 }
+
+test("conditional uploads restore ordered rows across restart and recover after a lost acknowledgement", async t => {
+  const { start, stop, get, upload, basic } = fixture(t);
+  await start();
+  const corrected = row("2026-01-29").with(3, 99);
+  const changedHour = hours.buckets[1].with(3, 81);
+  const patch = {
+    ...snapshot, capturedAt: "2026-01-30T15:05:00Z",
+    history: { ranges: {
+      today: { buckets: [[0, 1], changedHour] },
+      all: { days: [corrected, [1, 1]], apps: [], models: [row("New"), [0, 1]] },
+    } },
+  };
+  assert.equal((await upload("PATCH", patch, { authorization: basic })).status, 401);
+  assert.equal((await upload("PATCH", patch, { "if-match": '"missing"' })).status, 412);
+  const first = await upload("PUT", full);
+  assert.equal(first.status, 204);
+  const tag = first.headers.get("etag");
+  assert.equal(tag, `"${createHash("sha256").update(JSON.stringify(full)).digest("hex")}"`);
+  await stop();
+  await start();
+  const stream = events(await get("/v1/events"));
+  assert.deepEqual((await stream.next()).value.snapshot, full);
+  assert.equal((await upload("PATCH", patch)).status, 412);
+  const match = { "if-match": tag };
+  assert.equal((await upload("PATCH", { ...patch, capturedAt }, match)).status, 409);
+  const updated = await upload("PATCH", patch, match);
+  assert.equal(updated.status, 204);
+  const next = updated.headers.get("etag");
+  assert.ok(next && next !== tag);
+  const expected = {
+    ...patch, history: { ranges: {
+      ...history.ranges, today: { ...hours, buckets: [hours.buckets[0], changedHour] },
+      all: { ...range, days: [corrected, range.buckets[1]], apps: [], models: [row("New"), ...range.models] },
+    } },
+  };
+  assert.deepEqual((await stream.next()).value.snapshot, expected);
+  assert.equal((await upload("PATCH", patch, match)).status, 412);
+  const replay = await upload("PUT", expected);
+  assert.equal(replay.status, 204);
+  assert.equal(replay.headers.get("etag"), next);
+  assert.equal((await upload("PUT", full)).status, 409);
+  const missing = { ...snapshot, capturedAt: "2026-01-30T15:10:00Z" };
+  const cleared = await upload("PATCH", missing, { "if-match": next });
+  assert.equal(cleared.status, 204);
+  assert.deepEqual((await stream.next()).value.snapshot, missing);
+  const restored = { ...full, capturedAt: "2026-01-30T15:15:00Z" };
+  assert.equal((await upload("PATCH", restored, { "if-match": cleared.headers.get("etag") })).status, 204);
+  assert.deepEqual((await stream.next()).value.snapshot, restored);
+  await stream.return();
+});
+
+test("bounds gzip and reconstructed history and rejects malformed patches without changing the base", async t => {
+  const { start, upload } = fixture(t);
+  await start();
+  assert.equal((await upload("PUT", Buffer.from("not gzip"))).status, 400);
+  assert.equal((await upload("PUT", full, { "content-encoding": "br" })).status, 415);
+  const large = Array(1500).fill(row("x".repeat(400)));
+  const largeHistory = { ...history, ranges: { ...history.ranges, today: { ...hours, models: large } } };
+  assert.equal((await upload("PUT", { ...full, history: largeHistory, extra: large })).status, 413);
+  const base = await upload("PUT", { ...full, history: largeHistory });
+  assert.equal(base.status, 204);
+  const match = { "if-match": base.headers.get("etag") };
+  const send = ranges => upload("PATCH", { ...snapshot, capturedAt: "2026-01-30T15:05:00Z", history: { ranges } }, match);
+  for (const ranges of [
+    { unknown: {} }, { today: { days: [] } }, { all: { accounts: [] } }, { all: { days: [] } },
+    { all: { days: [[-1, 1]] } }, { all: { days: [[0, 3]] } }, { all: { days: [[0, 2], [1, 1]] } },
+    { all: { days: [[1, 1], [0, 1]] } }, { today: { apps: [[...row("app"), "private"]] } },
+  ]) assert.equal((await send(ranges)).status, 422);
+  assert.equal((await send({ all: { models: large } })).status, 413);
+  assert.equal((await send({})).status, 204);
+});
 
 test("streams only committed changes and preserves the latest record across restart", async t => {
   const { start, stop, env, get, put } = fixture(t);
