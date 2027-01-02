@@ -248,6 +248,7 @@ struct WebDashboardSettingsView: View {
     let dashboard: WebDashboardModel
     @State private var address: String
     @State private var key = ""
+    @State private var isReplacingKey = false
 
     init(dashboard: WebDashboardModel) {
         self.dashboard = dashboard
@@ -257,6 +258,11 @@ struct WebDashboardSettingsView: View {
     private var origin: DashboardOrigin? { DashboardOrigin(address) }
     private var trimmedKey: String { key.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var canReuseKey: Bool { origin != nil && origin == dashboard.server }
+    /// A key that was refused or couldn't be read needs a new one, without asking to replace it first.
+    private var showsKeyField: Bool { !canReuseKey || isReplacingKey || dashboard.error != nil }
+    private var savedKey: some View {
+        Label("Saved in Keychain", systemImage: "checkmark.circle.fill").foregroundStyle(.secondary).fixedSize()
+    }
 
     var body: some View {
         SettingsPane(height: 410) {
@@ -277,51 +283,68 @@ struct WebDashboardSettingsView: View {
                 )
             }
             Section {
-                LabeledContent("Server") {
-                    TextField("Server", text: $address, prompt: Text(verbatim: "https://usage.example.com"))
-                        .labelsHidden()
-                        .frame(width: 270)
-                        .autocorrectionDisabled()
-                        .onChange(of: address) { _, _ in key = "" }
-                }
-                LabeledContent("Upload key") {
-                    SecureField(
-                        "Upload key", text: $key,
-                        prompt: canReuseKey ? Text("Saved in Keychain") : Text("Paste the upload key")
-                    )
-                    .labelsHidden()
-                    .frame(width: 270)
-                }
-                if !address.isEmpty && origin == nil {
-                    Text("Enter an HTTPS address without a path, user name or password.").foregroundStyle(.red)
-                } else if !key.isEmpty && !WebPublisher.isValidKey(trimmedKey) {
-                    Text("Use an upload key without spaces or line breaks.").foregroundStyle(.red)
+                if dashboard.isEnabled, let server = dashboard.server {
+                    LabeledContent("Server") { Text(verbatim: server.url.absoluteString).textSelection(.enabled) }
+                    LabeledContent("Upload key") { savedKey }
+                } else {
+                    LabeledContent("Server") {
+                        TextField("Server", text: $address, prompt: Text(verbatim: "https://usage.example.com"))
+                            .labelsHidden()
+                            .frame(width: 270)
+                            .autocorrectionDisabled()
+                            .onChange(of: address) { _, _ in resetKey() }
+                    }
+                    LabeledContent("Upload key") {
+                        HStack {
+                            if showsKeyField {
+                                SecureField("Upload key", text: $key, prompt: Text("Paste the upload key"))
+                                    .labelsHidden()
+                                    .frame(width: isReplacingKey ? 200 : 270)
+                                if isReplacingKey { Button("Cancel", action: resetKey) }
+                            } else {
+                                savedKey
+                                Button("Replace…") { isReplacingKey = true }
+                            }
+                        }
+                    }
+                    if !address.isEmpty && origin == nil {
+                        Text("Enter an HTTPS address without a path, user name or password.").foregroundStyle(.red)
+                    } else if !key.isEmpty && !WebPublisher.isValidKey(trimmedKey) {
+                        Text("Use an upload key without spaces or line breaks.").foregroundStyle(.red)
+                    }
                 }
             } footer: {
                 if dashboard.isEnabled {
                     Text("Turn off uploads to edit the server or key. The last upload stays on the server.")
-                } else {
+                } else if showsKeyField {
                     Text(
                         "Enter the server and upload key, then turn on uploads. Tidemark saves the key in Keychain for this server."
                     )
+                } else {
+                    Text("Turn on uploads to use the saved key. A different server needs its own key.")
                 }
             }
             .textFieldStyle(.roundedBorder)
-            .disabled(dashboard.isEnabled || dashboard.isSaving)
+            .disabled(dashboard.isSaving)
             if let server = dashboard.server {
                 Link("Open Dashboard", destination: server.url)
             }
         }
-        .onDisappear { key = "" }
+        .onDisappear(perform: resetKey)
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { notification in
             if (notification.object as? NSWindow)?.identifier == SettingsWindowController.windowIdentifier {
-                key = ""
+                resetKey()
             }
         }
     }
 
     private var canEnable: Bool {
-        origin != nil && (key.isEmpty ? canReuseKey : WebPublisher.isValidKey(trimmedKey))
+        origin != nil && (key.isEmpty ? canReuseKey && !isReplacingKey : WebPublisher.isValidKey(trimmedKey))
+    }
+
+    private func resetKey() {
+        key = ""
+        isReplacingKey = false
     }
 
     private func setEnabled(_ enabled: Bool) {
@@ -329,7 +352,7 @@ struct WebDashboardSettingsView: View {
             dashboard.disable()
         } else if let origin {
             let newKey = trimmedKey
-            key = ""
+            resetKey()
             Task { await dashboard.enable(origin, key: newKey) }
         }
     }
