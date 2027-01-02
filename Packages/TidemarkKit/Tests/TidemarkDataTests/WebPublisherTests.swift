@@ -27,7 +27,8 @@ struct WebPublisherTests {
     @Test func uploadIncludesOnlyVisiblePlansAndNoPrivateLabels() async throws {
         let fixture = try Fixture()
         let now = UsageHistoryTests.now
-        let publisher = WebPublisher(environment: environment(fixture, now: now))
+        let env = environment(fixture, now: now)
+        let publisher = WebPublisher(environment: env, historyReader: UsageHistoryReader(environment: env))
         let origin = try #require(DashboardOrigin("https://usage.example:8443"))
         let window = QuotaWindow(
             id: "seven_day_sonnet", usedPercent: 28, resetsAt: now + 518_400, duration: 604_800,
@@ -83,7 +84,7 @@ struct WebPublisherTests {
         try UsageHistoryTests().makeDatabase(
             fixture, rollups: ["('2026-10-10', 'claude', 'p', 'm', '', 2, 100, 10, 0, 0, '1.5')"],
             logs: ["('a', 'codex', 'gpt', 20, 0, 0, 0, '1', 200, 'proxy', \(Int(clock.now.timeIntervalSince1970)))"])
-        let publisher = WebPublisher(environment: env)
+        let publisher = WebPublisher(environment: env, historyReader: UsageHistoryReader(environment: env))
         let origin = try #require(DashboardOrigin("https://usage.example"))
         try await publisher.saveKey("server-key", for: origin)
         func upload() async -> Result<Date, WebUploadIssue> {
@@ -169,7 +170,8 @@ struct WebPublisherTests {
 
     @Test func aDifferentOriginCannotUseTheSavedUploadKey() async throws {
         let fixture = try Fixture()
-        let publisher = WebPublisher(environment: environment(fixture, now: UsageHistoryTests.now))
+        let env = environment(fixture, now: UsageHistoryTests.now)
+        let publisher = WebPublisher(environment: env, historyReader: UsageHistoryReader(environment: env))
         let origin = try #require(DashboardOrigin("https://usage.example"))
         let other = try #require(DashboardOrigin("https://usage.example:444"))
         try await publisher.saveKey("server-key", for: origin)

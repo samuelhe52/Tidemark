@@ -39,14 +39,16 @@ public actor WebPublisher {
     public static let intervalSeconds = 300
     static let keychainService = "com.samuelhe.Tidemark.dashboard-upload"
     private let environment: UsageEnvironment
+    private let historyReader: UsageHistoryReader
     private struct Acknowledgement {
         let snapshot: WebSnapshot
         let etag: String
     }
     private var acknowledged: [URL: Acknowledgement] = [:]
 
-    public init(environment: UsageEnvironment) {
+    public init(environment: UsageEnvironment, historyReader: UsageHistoryReader) {
         self.environment = environment
+        self.historyReader = historyReader
     }
 
     public static func isValidKey(_ key: String) -> Bool {
@@ -73,8 +75,7 @@ public actor WebPublisher {
             let key = String(data: data, encoding: .utf8), Self.isValidKey(key)
         else { return .failure(.keychain) }
         let now = environment.now()
-        let reader = UsageHistoryReader(environment: environment)
-        let history = try? UsageHistoryRange.allCases.map { try reader.read($0, now: now, calendar: calendar).get() }
+        let history = try? await historyReader.readAll(now: now, calendar: calendar).get()
         let snapshot = WebSnapshot(
             capturedAt: now, services: services, preferences: preferences, history: history, calendar: calendar)
         do {

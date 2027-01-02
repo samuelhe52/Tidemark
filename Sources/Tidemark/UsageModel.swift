@@ -47,8 +47,9 @@ final class UsageModel {
         let environment = UsageEnvironment.current(proxyOverride: proxyOverride)
         service = UsageService(environment: environment, liveEnabled: settings.liveUsageEnabled)
         codexSignIns = CodexSignInModel(service: service)
-        webDashboard = WebDashboardModel(environment: environment)
         historyReader = UsageHistoryReader(environment: environment)
+        webDashboard = WebDashboardModel(
+            publisher: WebPublisher(environment: environment, historyReader: historyReader))
         history = DashboardView.History(range: settings.historyRange, view: settings.historyView)
         codexSignIns.onChange = { [weak self] in self?.refresh(userInitiated: true) }
         webDashboard.onEnable = { [weak self] in self?.uploadIfReady() }
@@ -161,9 +162,7 @@ final class UsageModel {
     private func refreshHistory() {
         let range = history.range
         historyLoad.run(
-            { [historyReader] in
-                await Task.detached(priority: .utility) { historyReader.read(range, now: Date()) }.value
-            },
+            { [historyReader] in await historyReader.read(range, now: Date()) },
             then: { [weak self] result in
                 guard let self, range == self.history.range else { return }
                 switch result {

@@ -78,7 +78,7 @@ reuses the per-row transitions and scrolling.
 | Reproduce CC Switch's SQL instead of a simpler sum | Summing detail rows alone loses everything older than 30 days; summing both sources without the dedup filter double-counts sessions seen by the proxy. Matching CC Switch also lets users compare the two dashboards. |
 | Only the range-adaptive `rowid NOT IN` dedup form | CC Switch chooses between `EXISTS` and `rowid NOT IN` for speed; they are semantically identical. One form keeps less copied SQL. Like CC Switch, the filter is skipped when the window has no successful proxy rows or no session rows. |
 | Separate reader, not part of `UsageService` | History has its own scope and no credentials or gates; a range change must not trigger live quota requests. |
-| Re-query on each refresh rather than cache in Tidemark's store | The query is cheap and CC Switch owns the data; a second copy could drift. |
+| Re-query on each refresh rather than cache in Tidemark's store | The query is cheap and CC Switch owns the data; a second copy could drift. Superseded by [004](004-shared-history-cache.md) for in-memory reuse only. |
 | By-app rows instead of an app filter | Uses the same number of rows as a filter, without making the user switch filters to compare apps. |
 
 ## Validation and acceptance criteria
@@ -95,3 +95,4 @@ reuses the per-row transitions and scrolling.
 - Updated 2026-11-03: 14-day range and chart / by-harness / by-model views — see [002-views-and-14-day.md](002-views-and-14-day.md)
 
 - Updated 2026-11-04: default All Time heat map and chart style preference in Settings — see [003-all-time-heatmap.md](003-all-time-heatmap.md)
+- Updated 2027-01-02: share unchanged ranges between native refreshes and web uploads — see [004-shared-history-cache.md](004-shared-history-cache.md)

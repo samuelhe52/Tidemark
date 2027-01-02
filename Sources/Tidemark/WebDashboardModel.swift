@@ -24,9 +24,9 @@ final class WebDashboardModel {
     private let upload = SingleFlight()
     @ObservationIgnored private var secondsUntilUpload = 0
 
-    init(environment: UsageEnvironment, defaults: UserDefaults = .standard) {
+    init(publisher: WebPublisher, defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        publisher = WebPublisher(environment: environment)
+        self.publisher = publisher
         let saved = defaults.string(forKey: DefaultsKey.dashboardServer).flatMap(DashboardOrigin.init)
         server = saved
         isEnabled = saved != nil && defaults.bool(forKey: DefaultsKey.dashboardUploads)

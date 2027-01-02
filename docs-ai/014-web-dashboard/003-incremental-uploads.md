@@ -1,6 +1,6 @@
 # 014.003 — Incremental uploads
 
-The [full history](002-full-history.md) grows over time, but most of it does not change between five-minute uploads. The Mac still computes every range so that rollups, deduplication and corrections to old rows reach the site. Only the upload is incremental. The stored version 2 snapshot and browser event format stay unchanged.
+The [full history](002-full-history.md) grows over time, but most of it does not change between five-minute uploads. The Mac still supplies every range so that rollups, deduplication and corrections to old rows reach the site. Only the upload is incremental. [004.004](../004-usage-history/004-shared-history-cache.md) supersedes recomputing every range on every upload. The stored version 2 snapshot and browser event format stay unchanged.
 
 ## One acknowledged base
 

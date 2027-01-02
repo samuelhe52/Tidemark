@@ -43,9 +43,10 @@ struct UsageHistoryTests {
                 == ["2026-10-28", "2026-11-02"])
     }
 
-    @Test func viewsAddRollupsDedupSessionsAndNormalizeInput() throws {
+    @Test func viewsAddRollupsDedupSessionsAndNormalizeInput() async throws {
         let fixture = try Fixture()
-        #expect(read(fixture, .thirtyDays) == .failure(.missing))
+        let reader = makeReader(fixture)
+        #expect(await reader.read(.thirtyDays, now: Self.now, calendar: Self.calendar) == .failure(.missing))
         let base = Int(Self.now.timeIntervalSince1970)
         try makeDatabase(
             fixture,
@@ -64,7 +65,7 @@ struct UsageHistoryTests {
                 "('d', 'claude', 'm', 5, 5, 0, 0, '1', 200, 'session_log', \(base - 40 * 86400))"
             ])
 
-        let month = try read(fixture, .thirtyDays).get()
+        let month = try await reader.read(.thirtyDays, now: Self.now, calendar: Self.calendar).get()
         #expect(month.apps.map(\.key) == ["codex", "claude"])
         #expect(month.models.map(\.key) == ["gpt", "m"])
         #expect(month.models.map(\.totals.totalTokens) == [1020, 170])
@@ -82,13 +83,13 @@ struct UsageHistoryTests {
         #expect(month.buckets[29].totals.totalTokens == 1020)  // today
 
         // Today has no whole rollup day and excludes yesterday's detail rows; it shows every hour.
-        let today = try read(fixture, .today).get()
+        let today = try await reader.read(.today, now: Self.now, calendar: Self.calendar).get()
         #expect(today.apps.map(\.key) == ["codex"])
         #expect(today.buckets.count == 24)
         #expect(today.buckets[10].totals.totalTokens == 1020)
 
         // The last 24 hours are 24 whole hour buckets ending with the current one: 13:00 yesterday to now.
-        let day = try read(fixture, .last24Hours).get()
+        let day = try await reader.read(.last24Hours, now: Self.now, calendar: Self.calendar).get()
         #expect(day.interval.start == Self.now.addingTimeInterval(-23 * 3600))
         #expect(day.apps.map(\.key) == ["codex"])
         #expect(day.buckets.count == 24)
@@ -97,7 +98,7 @@ struct UsageHistoryTests {
         #expect(day.buckets.map(\.totals.totalTokens).reduce(0, +) == day.total.totalTokens)
 
         // All time runs by month from the first usage: September through November.
-        let all = try read(fixture, .all).get()
+        let all = try await reader.read(.all, now: Self.now, calendar: Self.calendar).get()
         #expect(all.buckets.map(\.totals.totalTokens) == [10, 1159, 1030])
         #expect(all.days.reduce(UsageTotals()) { $0 + $1.totals } == all.total)
         #expect(all.days.first?.interval.start == Self.calendar.startOfDay(for: Self.now - 40 * 86400))
@@ -110,7 +111,7 @@ struct UsageHistoryTests {
         #expect(all.days[38].totals.isEmpty == true)
 
         // The web dashboard gets the same groups and buckets under Mac wall-clock labels.
-        let histories = try UsageHistoryRange.allCases.map { try read(fixture, $0).get() }
+        let histories = try await reader.readAll(now: Self.now, calendar: Self.calendar).get()
         let snapshot = WebSnapshot(
             capturedAt: Self.now, services: [], preferences: .init(), history: histories, calendar: Self.calendar)
         let payload = try JSONSerialization.jsonObject(with: JSONEncoder().encode(snapshot)) as? [String: Any]
@@ -124,7 +125,7 @@ struct UsageHistoryTests {
         #expect(month.days.isEmpty)
     }
 
-    @Test func dailyHeatmapPreservesDSTAndLongHistories() throws {
+    @Test func dailyHeatmapPreservesDSTAndLongHistories() async throws {
         let fixture = try Fixture()
         try makeDatabase(
             fixture,
@@ -132,7 +133,7 @@ struct UsageHistoryTests {
             logs: ["('a', 'claude', 'm', 20, 0, 0, 0, '1', 200, 'proxy', \(Int(Self.now.timeIntervalSince1970)))"])
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "America/Los_Angeles")!
-        let all = try read(fixture, .all, calendar: calendar).get()
+        let all = try await makeReader(fixture).read(.all, now: Self.now, calendar: calendar).get()
         #expect(all.days.count > 2000)
         #expect(all.days.reduce(UsageTotals()) { $0 + $1.totals } == all.total)
         #expect(all.days.first?.totals.totalTokens == 10)
@@ -145,7 +146,7 @@ struct UsageHistoryTests {
             })
     }
 
-    @Test func allTimeFoldsImplausiblyOldDatesIntoTheOldestBucket() throws {
+    @Test func allTimeFoldsImplausiblyOldDatesIntoTheOldestBucket() async throws {
         let fixture = try Fixture()
         try makeDatabase(
             fixture,
@@ -154,23 +155,102 @@ struct UsageHistoryTests {
                 "('2026-11-01', 'claude', 'p', 'm', '', 1, 10, 0, 0, 0, '1')"
             ],
             logs: ["('a', 'claude', 'm', 20, 0, 0, 0, '1', 200, 'proxy', \(Int(Self.now.timeIntervalSince1970)))"])
-        let all = try read(fixture, .all).get()
+        let all = try await makeReader(fixture).read(.all, now: Self.now, calendar: Self.calendar).get()
         #expect(all.days.count <= UsageHistoryReader.allTimeYears * 366 + 1)
         #expect(all.buckets.count <= UsageHistoryReader.allTimeYears * 12 + 1)
         #expect(all.days.first?.totals.totalTokens == 5)
         #expect(all.days.reduce(UsageTotals()) { $0 + $1.totals } == all.total)
     }
 
-    private func read(
-        _ fixture: Fixture, _ range: UsageHistoryRange, calendar: Calendar = Self.calendar
-    ) -> Result<UsageHistory, UsageHistoryIssue> {
+    @Test func committedWALCorrectionsReachBothDashboards() async throws {
+        let fixture = try Fixture()
+        try makeDatabase(
+            fixture, rollups: ["('2026-10-01', 'claude', 'p', 'm', '', 1, 10, 0, 0, 0, '1')"],
+            logs: ["('a', 'claude', 'm', 0, 0, 0, 0, '1', 200, 'proxy', \(Int(Self.now.timeIntervalSince1970)))"])
+        var writer: OpaquePointer?
+        defer { sqlite3_close(writer) }
+        try #require(sqlite3_open(fixture.home.appending(path: ".cc-switch/cc-switch.db").path, &writer) == SQLITE_OK)
+        // The writer must create the WAL sidecars before macOS SQLite can open them read-only.
+        let seed = "PRAGMA journal_mode=WAL; UPDATE proxy_request_logs SET input_tokens = 20"
+        try #require(sqlite3_exec(writer, seed, nil, nil, nil) == SQLITE_OK)
+        let reader = makeReader(fixture)
+        let initial = try await reader.readAll(now: Self.now, calendar: Self.calendar).get()
+        #expect(initial.first { $0.range == .all }?.total.totalTokens == 30)
+
+        let correction = "BEGIN; UPDATE proxy_request_logs SET input_tokens = 40"
+        try #require(sqlite3_exec(writer, correction, nil, nil, nil) == SQLITE_OK)
+        let before = try await reader.read(.today, now: Self.now + 60, calendar: Self.calendar).get()
+        #expect(before.total.totalTokens == 20)
+        #expect(before.interval.end == Self.now + 60)
+        try #require(sqlite3_exec(writer, "COMMIT", nil, nil, nil) == SQLITE_OK)
+        let after = try await reader.read(.today, now: Self.now + 120, calendar: Self.calendar).get()
+        #expect(after.total.totalTokens == 40)
+        let upload = try await reader.readAll(now: Self.now + 300, calendar: Self.calendar).get()
+        #expect(upload.first { $0.range == .all }?.total.totalTokens == 50)
+    }
+
+    @Test func replacedOrMissingDatabaseCannotReturnCachedHistory() async throws {
+        let fixture = try Fixture()
+        let reader = makeReader(fixture)
+        let url = fixture.home.appending(path: ".cc-switch/cc-switch.db")
+        func create(_ tokens: Int) throws {
+            try makeDatabase(
+                fixture, rollups: ["('2026-10-01', 'claude', 'p', 'm', '', 1, 10, 0, 0, 0, '1')"],
+                logs: [
+                    "('a', 'claude', 'm', \(tokens), 0, 0, 0, '1', 200, 'proxy', \(Int(Self.now.timeIntervalSince1970)))"
+                ])
+        }
+        try create(20)
+        let first = try await reader.read(.today, now: Self.now, calendar: Self.calendar).get()
+        #expect(first.total.totalTokens == 20)
+        try FileManager.default.moveItem(at: url, to: fixture.home.appending(path: "old.db"))
+        try create(70)
+        let replacement = try await reader.read(.today, now: Self.now, calendar: Self.calendar).get()
+        #expect(replacement.total.totalTokens == 70)
+        try FileManager.default.removeItem(at: url)
+        #expect(await reader.readAll(now: Self.now, calendar: Self.calendar) == .failure(.missing))
+    }
+
+    @Test func timeAloneCanChangeHistory() async throws {
+        let fixture = try Fixture()
+        let base = Int(Self.now.timeIntervalSince1970)
+        try makeDatabase(
+            fixture, rollups: ["('2026-11-03', 'claude', 'p', 'm', '', 1, 10, 0, 0, 0, '1')"],
+            logs: [
+                "('a', 'claude', 'm', 20, 0, 0, 0, '1', 200, 'proxy', \(base - 23 * 3600))",
+                "('b', 'claude', 'm', 40, 0, 0, 0, '1', 200, 'proxy', \(base + 60))"
+            ])
+        let reader = makeReader(fixture)
+        func read(_ range: UsageHistoryRange, _ now: Date) async throws -> UsageHistory {
+            try await reader.read(range, now: now, calendar: Self.calendar).get()
+        }
+        #expect(try await read(.last24Hours, Self.now).total.totalTokens == 20)
+        #expect(try await read(.last24Hours, Self.now + 60).total.totalTokens == 60)
+        #expect(try await read(.last24Hours, Self.now + 3600).total.totalTokens == 40)
+        #expect(try await read(.last24Hours, Self.now + 120).total.totalTokens == 60)
+
+        let midnight = Self.calendar.startOfDay(for: Self.now) + 86400
+        #expect(try await read(.today, midnight - 61).total.totalTokens == 40)
+        #expect(try await read(.today, midnight - 60).total.totalTokens == 50)
+        #expect(try await read(.today, midnight).total.isEmpty)
+        let all = try await read(.all, midnight - 60)
+        let next = try await read(.all, midnight)
+        #expect(next.days.last?.interval.start == midnight)
+        #expect(next.total == all.total)
+        var local = Self.calendar
+        local.timeZone = TimeZone(secondsFromGMT: 3600)!
+        let shifted = try await reader.read(.all, now: midnight, calendar: local).get()
+        #expect(shifted.days.last?.interval.start == midnight - 3600)
+    }
+
+    private func makeReader(_ fixture: Fixture) -> UsageHistoryReader {
         let environment = UsageEnvironment(
             home: fixture.home, codexHome: fixture.home.appending(path: ".codex"),
             ccSwitchHome: fixture.home.appending(path: ".cc-switch"),
             supportDirectory: fixture.home.appending(path: "Tidemark"), credentials: fixture.credentials,
             transport: fixture.transport,
             claudeUsage: fixture.claudeUsage, agyUsage: fixture.agyUsage, now: { Self.now })
-        return UsageHistoryReader(environment: environment).read(range, now: Self.now, calendar: calendar)
+        return UsageHistoryReader(environment: environment)
     }
 
     /// The columns Tidemark reads, with CC Switch's names and defaults.

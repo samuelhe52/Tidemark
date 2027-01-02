@@ -5,6 +5,7 @@
 //  Created by Claude Code on behalf of Samuel He on 2026/11/3.
 //
 
+import Darwin
 import Foundation
 import SQLite3
 
@@ -112,7 +113,7 @@ public struct UsageBucket: Hashable, Sendable {
 
 public struct UsageHistory: Equatable, Sendable {
     public let range: UsageHistoryRange
-    public let interval: DateInterval
+    public fileprivate(set) var interval: DateInterval
     /// Apps with any usage in the range, most tokens first.
     public let apps: [UsageGroup]
     /// Models with any usage in the range, most tokens first.
@@ -141,8 +142,28 @@ public enum UsageHistoryIssue: Error, Equatable, Sendable {
 /// (`get_usage_summary_by_app`, `get_model_stats` and `get_daily_trends` in CC Switch's
 /// `services/usage_stats.rs`, commit `c018907`); one grouped query feeds all three views, so they
 /// always add up to the same total.
-public struct UsageHistoryReader: Sendable {
+public actor UsageHistoryReader {
     private let database: URL
+    private var session: Session?
+
+    // SQLite versions can only be compared on a single connection. Replacing the file
+    // must replace the connection and all cached ranges together. (docs-ai 004.004)
+    private final class Session {
+        let connection: ReadOnlyDatabase
+        let device: dev_t
+        let inode: ino_t
+        var version: Int64?
+        var calendar: Calendar?
+        var histories: [UsageHistoryRange: UsageHistory] = [:]
+
+        init(database: URL, file: stat) throws {
+            connection = try ReadOnlyDatabase.open(database)
+            device = file.st_dev
+            inode = file.st_ino
+        }
+
+        deinit { sqlite3_close_v2(connection.handle) }
+    }
 
     public init(environment: UsageEnvironment) {
         database = environment.ccSwitchDatabase
@@ -163,77 +184,142 @@ public struct UsageHistoryReader: Sendable {
     public func read(
         _ range: UsageHistoryRange, now: Date, calendar: Calendar = .current
     ) -> Result<UsageHistory, UsageHistoryIssue> {
-        let connection: ReadOnlyDatabase
-        do { connection = try ReadOnlyDatabase.open(database) } catch {
+        withSnapshot(calendar: calendar) { session in
+            try Self.history(range, now: now, calendar: calendar, session: session)
+        }
+    }
+
+    func readAll(now: Date, calendar: Calendar) -> Result<[UsageHistory], UsageHistoryIssue> {
+        withSnapshot(calendar: calendar) { session in
+            try UsageHistoryRange.allCases.map {
+                try Self.history($0, now: now, calendar: calendar, session: session)
+            }
+        }
+    }
+
+    private func currentSession() throws -> Session {
+        var file = stat()
+        guard stat(database.path, &file) == 0 else {
+            throw errno == ENOENT ? UsageHistoryIssue.missing : UsageHistoryIssue.unreadable
+        }
+        if let session, session.device == file.st_dev, session.inode == file.st_ino { return session }
+        session = nil
+        let opened = try Session(database: database, file: file)
+        session = opened
+        return opened
+    }
+
+    /// Pin the version check and all requested ranges to one snapshot. Never hold a
+    /// read transaction between refreshes: that would prevent WAL checkpoints.
+    private func withSnapshot<Value>(
+        calendar: Calendar, _ body: (Session) throws -> Value
+    ) -> Result<Value, UsageHistoryIssue> {
+        do {
+            let current = try currentSession()
+            let db = current.connection
+            try db.query("BEGIN", bind: []) { _ in }
+            var version: Int64?
+            try db.query("PRAGMA data_version", bind: []) { version = $0.int(0) }
+            guard let version else { throw UsageHistoryIssue.unreadable }
+            if current.version != version || current.calendar != calendar {
+                current.histories.removeAll(keepingCapacity: true)
+                current.version = version
+                current.calendar = calendar
+            }
+            let value = try body(current)
+            try db.query("COMMIT", bind: []) { _ in }
+            return .success(value)
+        } catch {
+            // Closing also rolls back the read transaction and discards any partial results.
+            session = nil
             return .failure(error as? UsageHistoryIssue ?? .unreadable)
         }
-        defer { sqlite3_close_v2(connection.handle) }
+    }
 
+    private static func history(
+        _ range: UsageHistoryRange, now: Date, calendar: Calendar, session: Session
+    ) throws -> UsageHistory {
         let interval = range.interval(endingAt: now, calendar: calendar)
+        if var cached = session.histories[range],
+            cached.interval.start == interval.start,
+            cached.interval.end <= now,
+            calendar.isDate(cached.interval.end, inSameDayAs: now),
+            includesEndDay(cached.interval.end, calendar: calendar) == includesEndDay(now, calendar: calendar)
+        {
+            cached.interval = interval
+            return cached
+        }
+
+        let history = try aggregate(range, interval: interval, calendar: calendar, connection: session.connection)
+        // Future-dated imports can enter the range without another commit.
+        if let latest = history.latestRecordAt, latest > now {
+            session.histories[range] = nil
+        } else {
+            session.histories[range] = history
+        }
+        return history
+    }
+
+    private static func aggregate(
+        _ range: UsageHistoryRange, interval: DateInterval, calendar: Calendar, connection: ReadOnlyDatabase
+    ) throws -> UsageHistory {
         let start = Int64(interval.start.timeIntervalSince1970.rounded(.down))
         let end = Int64(interval.end.timeIntervalSince1970.rounded(.down))
         let days = Self.rollupDays(start: interval.start, end: interval.end, calendar: calendar)
         let formatter = Self.dayFormatter(calendar)
-        do {
-            let dedup = try Self.dedupFilter(connection, start: start, end: end)
-            let rollupWhere = days.map { _ in "WHERE r.date >= ?3 AND r.date <= ?4" } ?? "WHERE 1 = 0"
-            let sql = """
-                SELECT 0, (l.created_at / \(Self.slotSeconds)) * \(Self.slotSeconds),
-                    \(Self.foldedAppType("l")), \(Self.effectiveModel("l")), COUNT(*),
-                    COALESCE(SUM(CAST(l.total_cost_usd AS REAL)), 0),
-                    COALESCE(SUM(\(Self.freshInput("l"))), 0),
-                    COALESCE(SUM(l.output_tokens), 0),
-                    COALESCE(SUM(l.cache_creation_tokens), 0),
-                    COALESCE(SUM(l.cache_read_tokens), 0)
-                FROM proxy_request_logs l
-                WHERE \(dedup) AND l.created_at >= ?1 AND l.created_at <= ?2
-                GROUP BY 2, 3, 4
-                UNION ALL
-                SELECT 1, r.date, \(Self.foldedAppType("r")), \(Self.effectiveModel("r")),
-                    COALESCE(SUM(r.request_count), 0),
-                    COALESCE(SUM(CAST(r.total_cost_usd AS REAL)), 0),
-                    COALESCE(SUM(\(Self.freshInput("r"))), 0),
-                    COALESCE(SUM(r.output_tokens), 0),
-                    COALESCE(SUM(r.cache_creation_tokens), 0),
-                    COALESCE(SUM(r.cache_read_tokens), 0)
-                FROM usage_daily_rollups r \(rollupWhere)
-                GROUP BY 2, 3, 4
-                """
-            var slices: [Slice] = []
-            try connection.query(sql, bind: [.int(start), .int(end), .text(days?.first ?? ""), .text(days?.last ?? "")])
-            { row in
-                let date =
-                    row.int(0) == 0
-                    ? Date(timeIntervalSince1970: TimeInterval(row.int(1)))
-                    : row.text(1).flatMap(formatter.date(from:))
-                let totals = UsageTotals(
-                    requests: Int(row.int(4)), costUSD: row.double(5), inputTokens: Int(row.int(6)),
-                    outputTokens: Int(row.int(7)), cacheCreationTokens: Int(row.int(8)),
-                    cacheReadTokens: Int(row.int(9)))
-                guard let date, !totals.isEmpty else { return }
-                slices.append(Slice(date: date, app: row.text(2) ?? "", model: row.text(3) ?? "", totals: totals))
-            }
-            var latest: Int64?
-            try connection.query("SELECT MAX(created_at) FROM proxy_request_logs", bind: []) { row in
-                latest = row.isNull(0) ? nil : row.int(0)
-            }
-            let names = ModelDisplayNames.read(connection)
-            let models = Self.group(slices, by: \.model).map {
-                UsageGroup(key: $0.key, totals: $0.totals, displayName: names.name(for: $0.key))
-            }
-            return .success(
-                UsageHistory(
-                    range: range, interval: interval, apps: Self.group(slices, by: \.app),
-                    models: models,
-                    buckets: Self.buckets(slices, range: range, interval: interval, calendar: calendar),
-                    days: range == .all
-                        ? Self.buckets(slices, range: range, interval: interval, calendar: calendar, unit: .day) : [],
-                    latestRecordAt: latest.map { Date(timeIntervalSince1970: TimeInterval($0)) }))
-        } catch let issue as UsageHistoryIssue {
-            return .failure(issue)
-        } catch {
-            return .failure(.unreadable)
+        let dedup = try Self.dedupFilter(connection, start: start, end: end)
+        let rollupWhere = days.map { _ in "WHERE r.date >= ?3 AND r.date <= ?4" } ?? "WHERE 1 = 0"
+        let sql = """
+            SELECT 0, (l.created_at / \(Self.slotSeconds)) * \(Self.slotSeconds),
+                \(Self.foldedAppType("l")), \(Self.effectiveModel("l")), COUNT(*),
+                COALESCE(SUM(CAST(l.total_cost_usd AS REAL)), 0),
+                COALESCE(SUM(\(Self.freshInput("l"))), 0),
+                COALESCE(SUM(l.output_tokens), 0),
+                COALESCE(SUM(l.cache_creation_tokens), 0),
+                COALESCE(SUM(l.cache_read_tokens), 0)
+            FROM proxy_request_logs l
+            WHERE \(dedup) AND l.created_at >= ?1 AND l.created_at <= ?2
+            GROUP BY 2, 3, 4
+            UNION ALL
+            SELECT 1, r.date, \(Self.foldedAppType("r")), \(Self.effectiveModel("r")),
+                COALESCE(SUM(r.request_count), 0),
+                COALESCE(SUM(CAST(r.total_cost_usd AS REAL)), 0),
+                COALESCE(SUM(\(Self.freshInput("r"))), 0),
+                COALESCE(SUM(r.output_tokens), 0),
+                COALESCE(SUM(r.cache_creation_tokens), 0),
+                COALESCE(SUM(r.cache_read_tokens), 0)
+            FROM usage_daily_rollups r \(rollupWhere)
+            GROUP BY 2, 3, 4
+            """
+        var slices: [Slice] = []
+        try connection.query(sql, bind: [.int(start), .int(end), .text(days?.first ?? ""), .text(days?.last ?? "")]) {
+            row in
+            let date =
+                row.int(0) == 0
+                ? Date(timeIntervalSince1970: TimeInterval(row.int(1)))
+                : row.text(1).flatMap(formatter.date(from:))
+            let totals = UsageTotals(
+                requests: Int(row.int(4)), costUSD: row.double(5), inputTokens: Int(row.int(6)),
+                outputTokens: Int(row.int(7)), cacheCreationTokens: Int(row.int(8)),
+                cacheReadTokens: Int(row.int(9)))
+            guard let date, !totals.isEmpty else { return }
+            slices.append(Slice(date: date, app: row.text(2) ?? "", model: row.text(3) ?? "", totals: totals))
         }
+        var latest: Int64?
+        try connection.query("SELECT MAX(created_at) FROM proxy_request_logs", bind: []) { row in
+            latest = row.isNull(0) ? nil : row.int(0)
+        }
+        let names = ModelDisplayNames.read(connection)
+        let models = Self.group(slices, by: \.model).map {
+            UsageGroup(key: $0.key, totals: $0.totals, displayName: names.name(for: $0.key))
+        }
+        return UsageHistory(
+            range: range, interval: interval, apps: Self.group(slices, by: \.app),
+            models: models,
+            buckets: Self.buckets(slices, range: range, interval: interval, calendar: calendar),
+            days: range == .all
+                ? Self.buckets(slices, range: range, interval: interval, calendar: calendar, unit: .day) : [],
+            latestRecordAt: latest.map { Date(timeIntervalSince1970: TimeInterval($0)) })
     }
 
     // MARK: - Grouping
@@ -300,13 +386,17 @@ public struct UsageHistoryReader: Sendable {
     static func rollupDays(start: Date, end: Date, calendar: Calendar) -> [String]? {
         let startDay = calendar.startOfDay(for: start)
         let first = startDay == start ? startDay : calendar.date(byAdding: .day, value: 1, to: startDay)
-        let parts = calendar.dateComponents([.hour, .minute], from: end)
         let endDay = calendar.startOfDay(for: end)
         let last =
-            parts.hour == 23 && parts.minute == 59 ? endDay : calendar.date(byAdding: .day, value: -1, to: endDay)
+            includesEndDay(end, calendar: calendar) ? endDay : calendar.date(byAdding: .day, value: -1, to: endDay)
         guard let first, let last, first <= last else { return nil }
         let formatter = dayFormatter(calendar)
         return [formatter.string(from: first), formatter.string(from: last)]
+    }
+
+    private static func includesEndDay(_ end: Date, calendar: Calendar) -> Bool {
+        let parts = calendar.dateComponents([.hour, .minute], from: end)
+        return parts.hour == 23 && parts.minute == 59
     }
 
     /// CC Switch's rollup `date`: a local Gregorian `yyyy-MM-dd`, whatever the user's calendar.
