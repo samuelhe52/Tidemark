@@ -110,9 +110,17 @@ function showTip(owner, { title, lead, note, rows }, box, x = box.left + box.wid
   tip.replaceChildren(...parts, list)
   tip.classList.add('shown')
   const { offsetWidth: width, offsetHeight: height } = tip
-  const left = Math.min(Math.max(8, x - width / 2), document.documentElement.clientWidth - width - 8)
-  const above = box.top - height - 10
-  tip.style.transform = `translate(${Math.round(left)}px, ${Math.round(above < 8 ? box.bottom + 10 : above)}px)`
+  const { clientWidth, clientHeight } = document.documentElement
+  let left = x - width / 2
+  let top = box.top - height - 10
+  if (top < 8) top = box.bottom + 10
+  if (top + height > clientHeight - 8) {
+    // A short screen, such as a phone on its side, has room only beside the mark.
+    top = Math.max(8, Math.min(box.top, clientHeight - height - 8))
+    left = x + 24 + width > clientWidth - 8 ? x - 24 - width : x + 24
+  }
+  left = Math.max(8, Math.min(left, clientWidth - width - 8))
+  tip.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`
 }
 
 function hideTip() {
@@ -148,11 +156,13 @@ document.addEventListener('keydown', event => {
 })
 window.addEventListener('scroll', () => { select(null); hideTip() }, { passive: true })
 
-/** Runs a render that replaces focusable nodes, then puts keyboard focus back where it was. */
-function keepingFocus(container, selector, render) {
-  const index = [...container.querySelectorAll(selector)].indexOf(document.activeElement)
-  render()
-  if (index !== -1) container.querySelectorAll(selector)[index]?.focus({ preventScroll: true })
+/** Replaces rows, then returns keyboard focus to the same item, which an upload may have moved. */
+function replaceRows(container, rows) {
+  const key = container.contains(document.activeElement) ? document.activeElement.dataset.key : undefined
+  container.replaceChildren(...rows)
+  if (key !== undefined) {
+    [...container.querySelectorAll('[data-key]')].find(node => node.dataset.key === key)?.focus({ preventScroll: true })
+  }
   if (tipOwner && !tipOwner.isConnected) hideTip()
 }
 
@@ -263,10 +273,14 @@ function renderPlans(plans) {
     updaters.push(now => text(note, [
       tiers[tier], windows.length ? `updated ${age(now - Date.parse(windows[0].observedAt))}` : 'No reading yet'
     ].filter(Boolean).join(' · ')))
-    row.querySelector('.windows').append(...windows.map(quotaWindow))
+    for (const window of windows) {
+      const view = quotaWindow(window)
+      view.dataset.key = `${service} ${number} ${window.kind}`
+      row.querySelector('.windows').append(view)
+    }
     return row
   })
-  keepingFocus($('#accounts'), '.window', () => $('#accounts').replaceChildren(...rows))
+  replaceRows($('#accounts'), rows)
 }
 
 function updatePlans(now) {
@@ -387,6 +401,7 @@ function renderGroups(rows, view, total) {
 
   function group(row, name, symbol) {
     const item = clone('group')
+    item.dataset.key = `${view} ${row.label}`
     icon(item.querySelector('.icon'), symbol)
     const label = item.querySelector('.name')
     text(label, name)
@@ -403,6 +418,7 @@ function renderGroups(rows, view, total) {
 
   function toggle(label) {
     const button = element('button', 'fold', label)
+    button.dataset.key = 'fold'
     button.setAttribute('aria-expanded', String(expanded))
     button.addEventListener('click', () => {
       expanded = !expanded
@@ -431,7 +447,7 @@ function renderGroups(rows, view, total) {
     item.append(toggle(`Show fewer ${noun}`))
     items.push(item)
   }
-  keepingFocus($('#groups'), '.group, .fold', () => $('#groups').replaceChildren(...items))
+  replaceRows($('#groups'), items)
 }
 
 // MARK: Charts
