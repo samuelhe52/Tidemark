@@ -51,13 +51,20 @@ function fixture(t) {
 }
 
 const capturedAt = "2026-01-30T15:00:00Z";
-const snapshot = { version: 1, intervalSeconds: 300, capturedAt, plans: [] };
-const quota = { kind: "five_hour", observedAt: capturedAt, usedPercent: 42.5 };
+const snapshot = { version: 2, intervalSeconds: 300, capturedAt, plans: [] };
+const quota = {
+  kind: "five_hour", observedAt: capturedAt, usedPercent: 42.5, durationSeconds: 18000,
+  forecast: { pace: "rapid", runsOutAt: "2026-01-30T17:00:00Z" },
+};
 const plan = { service: "claude", number: 1, tier: "pro", windows: [quota] };
-const days = Array.from({ length: 30 }, (_, i) => ({
-  date: `2026-01-${String(i + 1).padStart(2, "0")}`, input: i, output: 0, cacheWrite: 0, cacheRead: 0,
-}));
-const full = { ...snapshot, plans: [plan], days };
+const row = label => [label, 3, 0.1234, 100, 20, 0, 600];
+const range = { buckets: [row("2026-01-29"), row("2026-01-30")], apps: [row("codex")], models: [row("GPT-5.5")] };
+const hours = { ...range, buckets: [row("2026-01-30T01:00"), row("2026-01-30T01:00")] };
+const history = {
+  latestRecordAt: capturedAt,
+  ranges: { today: hours, "24h": hours, "7d": range, "14d": range, "30d": range, all: { ...range, days: range.buckets } },
+};
+const full = { ...snapshot, plans: [plan], history };
 
 test("fails closed without separate credentials, a data directory and valid private state", async t => {
   const { env, start, stop } = fixture(t);
@@ -69,6 +76,11 @@ test("fails closed without separate credentials, a data directory and valid priv
   const invalid = { receivedAt: capturedAt, snapshot: { ...snapshot, requests: [] } };
   writeFileSync(join(env.TIDEMARK_DATA_DIR, "snapshot.json"), JSON.stringify(invalid), { mode: 0o600 });
   assert.throws(() => createDashboardServer(env));
+  // A record from an older version must not stop an upgraded server from starting.
+  const older = { receivedAt: capturedAt, snapshot: { version: 1 } };
+  writeFileSync(join(env.TIDEMARK_DATA_DIR, "snapshot.json"), JSON.stringify(older), { mode: 0o600 });
+  await start();
+  await stop();
   writeFileSync(env.TIDEMARK_VIEW_PASSWORD_FILE, "\n");
   assert.throws(() => createDashboardServer({ ...env, TIDEMARK_DATA_DIR: join(env.TIDEMARK_DATA_DIR, "empty") }));
 });
@@ -97,16 +109,19 @@ test("all reads require the viewer password and only bearer can replace the snap
 test("bounds uploads and rejects extra fields and invalid nested data before storing anything", async t => {
   const { start, put } = fixture(t);
   await start();
-  assert.equal(await put({ ...snapshot, text: "x".repeat(65_536) }), 413);
+  assert.equal(await put({ ...snapshot, text: "x".repeat(1024 * 1024) }), 413);
+  const week = changes => ({ history: { ...history, ranges: { ...history.ranges, "7d": { ...range, ...changes } } } });
   for (const changes of [
     { requests: [] }, { capturedAt: "2026-02-30T00:00:00Z" }, { capturedAt: "2099-01-01T00:00:00Z" },
-    { days: null }, { days: days.slice(1) },
-    { days: days.with(0, { ...days[0], model: "private" }) }, { days: days.with(1, days[2]) },
-    { days: days.with(1, { ...days[1], cacheRead: -1 }) }, { plans: [{ ...plan, email: "private" }] },
+    { history: null }, { history: { ...history, ranges: { today: hours } } },
+    week({ requests: [] }), week({ buckets: [] }), week({ buckets: range.buckets.toReversed() }),
+    week({ buckets: [row("2026-02-30")] }), week({ models: [[...row("GPT-5.5"), "private"]] }),
+    week({ apps: [row("codex").with(6, -1)] }), { plans: [{ ...plan, email: "private" }] },
     { plans: [{ ...plan, tier: "private" }] }, { plans: [plan, plan] },
     { plans: [{ ...plan, windows: [{ ...quota, label: "private" }] }] },
     { plans: [{ ...plan, windows: [{ ...quota, kind: "window_0" }] }] },
     { plans: [{ ...plan, windows: [{ ...quota, usedPercent: 101 }] }] },
+    { plans: [{ ...plan, windows: [{ ...quota, forecast: { ...quota.forecast, email: "private" } }] }] },
   ]) assert.equal(await put({ ...full, ...changes }), 422);
   assert.equal(await put(full), 204);
 });

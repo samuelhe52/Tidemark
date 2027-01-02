@@ -21,7 +21,7 @@ fixes. Ordinary tasks do not need numbered documentation.
 | 011 | 2026-12-23 | [Codex token ownership](011-codex-token-ownership/000-plan.md) | Implemented | [Action record](011-codex-token-ownership/001-action.md) |
 | 012 | 2026-12-28 | [Inline quota forecasts](012-quota-pace/000-plan.md) | Implemented | [Action record](012-quota-pace/001-action.md) |
 | 013 | 2027-01-02 | [CC Switch managed Claude accounts](013-managed-claude-accounts/000-plan.md) | Implemented | [Action record](013-managed-claude-accounts/001-action.md) |
-| 014 | 2027-01-02 | [Self-hosted usage dashboard](014-web-dashboard/000-plan.md) | Implemented | [Action record](014-web-dashboard/001-action.md) |
+| 014 | 2027-01-02 | [Self-hosted usage dashboard](014-web-dashboard/000-plan.md) | Implemented | [Action record](014-web-dashboard/001-action.md), [full history](014-web-dashboard/002-full-history.md) |
 
 ## Find a contract or source
 

@@ -131,19 +131,9 @@ final class UsageModel {
         uploadIfReady()
     }
 
-    /// Wait for both reads only when we can reuse the companion's monthly history.
     private func uploadIfReady() {
         guard timer != nil, !isSuspended, webDashboard.isDue, refreshedAt != nil, !usageLoad.isRunning else { return }
-        var month: Result<UsageHistory, UsageHistoryIssue>?
-        if history.range == .thirtyDays {
-            guard !historyLoad.isRunning else { return }
-            if let issue = history.issue {
-                month = .failure(issue)
-            } else if let usage = history.usage {
-                month = .success(usage)
-            }
-        }
-        webDashboard.publish(usage, preferences: settings.display, month: month)
+        webDashboard.publish(usage, preferences: settings.display)
     }
 
     // MARK: - History
@@ -182,7 +172,6 @@ final class UsageModel {
                     self.history.issue = issue
                 }
                 self.onChange?(true)
-                self.uploadIfReady()
             })
     }
 }

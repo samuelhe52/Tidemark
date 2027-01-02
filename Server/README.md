@@ -28,7 +28,7 @@ Point a hostname at the server. Use a valid TLS certificate. Forward the `Author
 
 ```nginx
 access_log off;
-client_max_body_size 64k;
+client_max_body_size 1m;
 location / {
     proxy_pass http://127.0.0.1:8787;
     proxy_http_version 1.1;
@@ -46,8 +46,12 @@ Do not add a second Basic Auth challenge in front of uploads. Do not log authori
 
 1. Open the HTTPS site. Enter username `viewer` and the password from `view.key`. The server requires this password for all reads, including `GET /v1/events`.
 2. On the Mac, open **Tidemark → Settings → Web**. Enter the HTTPS origin without a path, for example `https://usage.example.com`. Paste the contents of `upload.key`, not the site password. Turn on **Upload usage**. Tidemark saves the key in Keychain for this origin and refuses redirects.
-3. The page shows the latest snapshot and marks it late after 15 minutes. Quota freshness uses the time of the original reading, not the upload. Daily totals need CC Switch. A missing history is different from a day with zero tokens.
+3. The page shows the latest snapshot and marks it late after 15 minutes. Quota freshness uses the time of the original reading, not the upload. Usage history needs CC Switch. A missing history is different from zero usage. Hours and dates are the Mac's, wherever you open the page.
 
-Only `PUT /v1/snapshot` with the separate bearer key can replace the data. The server keeps one `snapshot.json` (mode `0600`). A snapshot includes plan usage for all visible accounts, numbered per provider, and 30 Mac calendar days of token totals across **all** accounts. It excludes account identifiers, email addresses, provider credentials and request logs. See [the data contract](../docs-ai/014-web-dashboard/000-plan.md).
+Only `PUT /v1/snapshot` with the separate bearer key can replace the data. The server keeps one `snapshot.json` (mode `0600`). A snapshot includes plan usage for all visible accounts, numbered per provider, and the usage history of **all** accounts: token, cost and request totals by app and by model for today, the last 24 hours, 7, 14 and 30 days, and all time. App and model names are sent as CC Switch records them. It excludes account identifiers, email addresses, provider credentials and individual requests. See [the data contract](../docs-ai/014-web-dashboard/002-full-history.md).
+
+Ten months of history takes about 32 KB. The server accepts up to 1 MB.
+
+To upgrade, replace `tidemark.mjs`, `snapshot.mjs` and `public/` together, restart the service, then update the Mac app. If your proxy limits uploads to 64 KB, raise the limit to 1 MB. The page is empty until the updated app uploads; until then, the server rejects uploads from the older version.
 
 Turn off uploads to change the server or key. A refused key stops uploads; a network failure waits for the next interval. Turning uploads off does not remove the last snapshot. To erase it, stop uploads, stop the server, remove `snapshot.json` from the private data directory, then start the server again.

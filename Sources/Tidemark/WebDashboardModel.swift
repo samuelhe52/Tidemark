@@ -73,17 +73,12 @@ final class WebDashboardModel {
 
     var isDue: Bool { isEnabled && secondsUntilUpload == 0 && !upload.isRunning }
 
-    func publish(
-        _ services: [ServiceUsage], preferences: QuotaDisplayPreferences,
-        month: Result<UsageHistory, UsageHistoryIssue>?
-    ) {
+    func publish(_ services: [ServiceUsage], preferences: QuotaDisplayPreferences) {
         guard isDue, let server else { return }
         secondsUntilUpload = WebPublisher.intervalSeconds
         upload.run(
             queueIfBusy: false,
-            { [publisher] in
-                await publisher.upload(to: server, services: services, preferences: preferences, month: month)
-            },
+            { [publisher] in await publisher.upload(to: server, services: services, preferences: preferences) },
             then: { [weak self] result in
                 guard let self else { return }
                 switch result {

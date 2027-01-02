@@ -29,7 +29,7 @@ struct WebPublisherTests {
         let publisher = WebPublisher(environment: environment(fixture, now: now))
         let origin = try #require(DashboardOrigin("https://usage.example:8443"))
         let window = QuotaWindow(
-            id: "seven_day_sonnet", usedPercent: 28, resetsAt: now + 1200, duration: 604_800,
+            id: "seven_day_sonnet", usedPercent: 28, resetsAt: now + 518_400, duration: 604_800,
             observedAt: now - 90, source: .live)
         let unknown = QuotaWindow(
             id: "private-label", usedPercent: 1, resetsAt: nil, duration: nil, observedAt: now, source: .rollout)
@@ -56,7 +56,7 @@ struct WebPublisherTests {
         #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer server-key")
         let body = try #require(request.httpBody)
         let json = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
-        // Missing history is not an empty month. Only explicitly safe fields can cross the network.
+        // Missing history is not zero usage. Only explicitly safe fields can cross the network.
         #expect(Set(json.keys) == ["capturedAt", "intervalSeconds", "plans", "version"])
         #expect(json["intervalSeconds"] as? Int == 300)
         let plans = try #require(json["plans"] as? [[String: Any]])
@@ -68,10 +68,11 @@ struct WebPublisherTests {
         let windows = try #require(first["windows"] as? [[String: Any]])
         #expect(windows.compactMap { $0["kind"] as? String } == ["seven_day_sonnet"])
         let quota = try #require(windows.first)
-        #expect(Set(quota.keys) == ["kind", "observedAt", "usedPercent", "resetsAt"])
+        #expect(Set(quota.keys) == ["kind", "observedAt", "usedPercent", "resetsAt", "durationSeconds", "forecast"])
         #expect(quota["observedAt"] as? String == "2026-11-03T11:58:30Z")
         #expect(quota["usedPercent"] as? Int == 28)
-        #expect(quota["resetsAt"] as? String == "2026-11-03T12:20:00Z")
+        #expect(quota["resetsAt"] as? String == "2026-11-09T12:00:00Z")
+        #expect((quota["forecast"] as? [String: Any])?["pace"] as? String == "fast")
     }
 
     @Test func aDifferentOriginCannotUseTheSavedUploadKey() async throws {
