@@ -581,7 +581,8 @@ public actor UsageService {
         let data: Data
         let response: HTTPURLResponse
         do {
-            (data, response) = try await environment.transport.data(for: Self.usageRequest(token: token))
+            (data, response) = try await environment.transport.data(
+                for: Self.usageRequest(token: token), followRedirects: true)
         } catch {
             return fail(error is UsageProxyError ? .proxyUnavailable : .requestFailed, key: key, now: now).0
         }

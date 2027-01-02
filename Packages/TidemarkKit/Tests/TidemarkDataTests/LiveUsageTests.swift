@@ -465,6 +465,7 @@ final class Clock: @unchecked Sendable {
 final class FakeCredentials: CredentialStore, @unchecked Sendable {
     private let lock = NSLock()
     private var storedItems: [String: Data] = [:]
+    private var storedAccounts: [String: String] = [:]
     private var storedReads: [String] = []
     private var storedDenied: Set<String> = []
     private var storedReadOnly = false
@@ -490,6 +491,7 @@ final class FakeCredentials: CredentialStore, @unchecked Sendable {
         try lock.withLock {
             if storedReadOnly { throw CredentialAccessError(status: errSecInteractionNotAllowed) }
             storedItems[service] = data
+            storedAccounts[service] = account
         }
     }
 
@@ -497,6 +499,7 @@ final class FakeCredentials: CredentialStore, @unchecked Sendable {
         try lock.withLock {
             storedReads.append(service)
             if storedDenied.contains(service) { throw CredentialAccessError(status: errSecUserCanceled) }
+            if let account, let saved = storedAccounts[service], saved != account { return nil }
             return storedItems[service]
         }
     }
@@ -513,7 +516,7 @@ final class FakeTransport: HTTPTransport, @unchecked Sendable {
         set { lock.withLock { handler = newValue } }
     }
 
-    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+    func data(for request: URLRequest, followRedirects: Bool) async throws -> (Data, HTTPURLResponse) {
         let (status, body) = lock.withLock {
             storedRequests.append(request)
             return handler(request)

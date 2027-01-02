@@ -14,6 +14,7 @@ import TidemarkEngine
 final class CompanionController: NSObject {
     private(set) var state = CompanionState()
     var liveEnabled: Bool { settings.liveUsageEnabled }
+    var webDashboard: WebDashboardModel { model.webDashboard }
     private let settings: SettingsStore
     /// Opens the settings window; set by the app delegate.
     var openSettings: (() -> Void)?

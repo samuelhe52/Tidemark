@@ -66,6 +66,14 @@ install: build ## Build the Release app, install it in /Applications, and launch
 test: ## Run the engine and data package tests
 	swift test --package-path $(KIT_PATH)
 
+.PHONY: serve-dashboard
+serve-dashboard: ## Serve the password-protected web dashboard
+	node Server/tidemark.mjs
+
+.PHONY: test-dashboard
+test-dashboard: ## Test the dashboard server on a temporary loopback port
+	node --test Server/test.mjs
+
 # Release
 .PHONY: dmg
 dmg: ## Build a signed, notarized DMG with the Xcode account (VERSION=x.y.z optional)

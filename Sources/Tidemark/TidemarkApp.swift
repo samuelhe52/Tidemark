@@ -14,7 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let shortcut = GlobalShortcut()
     private lazy var settingsWindow = SettingsWindowController(
         settings: settings, shortcut: shortcut, codexSignIns: companion.codexSignIns,
-        resetPosition: { [weak self] in self?.companion.resetPlacement() })
+        webDashboard: companion.webDashboard, resetPosition: { [weak self] in self?.companion.resetPlacement() })
     private var statusItem: NSStatusItem?
     private let liveItem = NSMenuItem(
         title: String(localized: "Live Usage"), action: #selector(toggleLive), keyEquivalent: "")

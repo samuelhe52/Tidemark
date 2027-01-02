@@ -167,7 +167,7 @@ struct UsageSettingsView: View {
                 Text("Network")
             } footer: {
                 Text(
-                    "Send live usage requests through this proxy: http://, https:// or socks5://, host and port. Claude Code cannot use SOCKS. Leave empty to use your shell's proxy variables, then the system proxy."
+                    "Send live usage requests and dashboard uploads through this proxy: http://, https:// or socks5://, host and port. Claude Code cannot use SOCKS. Leave empty to use your shell's proxy variables, then the system proxy."
                 )
             }
             Section("Display") {
@@ -240,6 +240,97 @@ fileprivate struct ProxyAddressField: View {
         if trimmed.isEmpty || !isInvalid {
             draft = trimmed
             if address != trimmed { address = trimmed }
+        }
+    }
+}
+
+struct WebDashboardSettingsView: View {
+    let dashboard: WebDashboardModel
+    @State private var address: String
+    @State private var key = ""
+
+    init(dashboard: WebDashboardModel) {
+        self.dashboard = dashboard
+        _address = State(initialValue: dashboard.server?.url.absoluteString ?? "")
+    }
+
+    private var origin: DashboardOrigin? { DashboardOrigin(address) }
+    private var trimmedKey: String { key.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var canReuseKey: Bool { origin != nil && origin == dashboard.server }
+
+    var body: some View {
+        SettingsPane(height: 410) {
+            Section {
+                Toggle("Upload usage", isOn: Binding(get: { dashboard.isEnabled }, set: setEnabled))
+                    .disabled(dashboard.isSaving || (!dashboard.isEnabled && !canEnable))
+                if let date = dashboard.lastUpload {
+                    LabeledContent("Last upload") { Text(date, format: .dateTime.month().day().hour().minute()) }
+                } else if dashboard.isEnabled {
+                    Text("Waiting for the first upload…").foregroundStyle(.secondary)
+                }
+                if let error = dashboard.error { Text(error).foregroundStyle(.red).font(.callout) }
+            } header: {
+                Text("Web Dashboard")
+            } footer: {
+                Text(
+                    "Every 5 minutes, Tidemark sends plan usage for visible accounts and 30 days of daily token totals for all accounts, even hidden ones. Request logs, email addresses and account IDs stay on this Mac."
+                )
+            }
+            Section {
+                LabeledContent("Server") {
+                    TextField("Server", text: $address, prompt: Text(verbatim: "https://usage.example.com"))
+                        .labelsHidden()
+                        .frame(width: 270)
+                        .autocorrectionDisabled()
+                        .onChange(of: address) { _, _ in key = "" }
+                }
+                LabeledContent("Upload key") {
+                    SecureField(
+                        "Upload key", text: $key,
+                        prompt: canReuseKey ? Text("Saved in Keychain") : Text("Paste the upload key")
+                    )
+                    .labelsHidden()
+                    .frame(width: 270)
+                }
+                if !address.isEmpty && origin == nil {
+                    Text("Enter an HTTPS address without a path, user name or password.").foregroundStyle(.red)
+                } else if !key.isEmpty && !WebPublisher.isValidKey(trimmedKey) {
+                    Text("Use an upload key without spaces or line breaks.").foregroundStyle(.red)
+                }
+            } footer: {
+                if dashboard.isEnabled {
+                    Text("Turn off uploads to edit the server or key. The last upload stays on the server.")
+                } else {
+                    Text(
+                        "Enter the server and upload key, then turn on uploads. Tidemark saves the key in Keychain for this server."
+                    )
+                }
+            }
+            .textFieldStyle(.roundedBorder)
+            .disabled(dashboard.isEnabled || dashboard.isSaving)
+            if let server = dashboard.server {
+                Link("Open Dashboard", destination: server.url)
+            }
+        }
+        .onDisappear { key = "" }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { notification in
+            if (notification.object as? NSWindow)?.identifier == SettingsWindowController.windowIdentifier {
+                key = ""
+            }
+        }
+    }
+
+    private var canEnable: Bool {
+        origin != nil && (key.isEmpty ? canReuseKey : WebPublisher.isValidKey(trimmedKey))
+    }
+
+    private func setEnabled(_ enabled: Bool) {
+        if !enabled {
+            dashboard.disable()
+        } else if let origin {
+            let newKey = trimmedKey
+            key = ""
+            Task { await dashboard.enable(origin, key: newKey) }
         }
     }
 }
@@ -570,7 +661,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     init(
         settings: SettingsStore, shortcut: GlobalShortcut, codexSignIns: CodexSignInModel,
-        resetPosition: @escaping () -> Void
+        webDashboard: WebDashboardModel, resetPosition: @escaping () -> Void
     ) {
         self.shortcut = shortcut
         let login = LoginItemSettings()
@@ -591,7 +682,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             (
                 String(localized: "Accounts"), "person.crop.circle",
                 AnyView(AccountsSettingsView(settings: settings, codex: codexSignIns))
-            )
+            ),
+            (String(localized: "Web"), "globe", AnyView(WebDashboardSettingsView(dashboard: webDashboard)))
         ] {
             let host = NSHostingController(rootView: view)
             host.sizingOptions = .preferredContentSize

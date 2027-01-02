@@ -81,6 +81,21 @@ struct UsageHistoryTests {
         #expect(month.buckets[5].totals.totalTokens == 110)  // 2026-10-10
         #expect(month.buckets[29].totals.totalTokens == 1020)  // today
 
+        // Only the four disjoint counts for each Mac date can leave the device.
+        let snapshot = WebSnapshot(
+            capturedAt: Self.now, services: [], preferences: .init(), month: month, calendar: Self.calendar)
+        let payload = try JSONSerialization.jsonObject(with: JSONEncoder().encode(snapshot)) as? [String: Any]
+        let days = try #require(payload?["days"] as? [[String: Any]])
+        try #require(days.count == 30)
+        #expect(days.first?["date"] as? String == "2026-10-05")
+        #expect(days[5]["input"] as? Int == 100)
+        let todayCounts = try #require(days.last)
+        #expect(todayCounts["date"] as? String == "2026-11-03")
+        #expect(Set(todayCounts.keys) == ["date", "input", "output", "cacheWrite", "cacheRead"])
+        #expect(todayCounts["input"] as? Int == 400)
+        #expect(todayCounts["cacheRead"] as? Int == 600)
+        #expect(todayCounts["output"] as? Int == 20)
+
         // Today has no whole rollup day and excludes yesterday's detail rows; it shows every hour.
         let today = try read(fixture, .today).get()
         #expect(today.apps.map(\.key) == ["codex"])

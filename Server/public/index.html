@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1322">
+  <title>Tidemark · Usage</title>
+  <link rel="icon" type="image/svg+xml" href="/icon.svg">
+  <link rel="stylesheet" href="/dashboard.css">
+  <script type="module" src="/dashboard.mjs"></script>
+</head>
+<body>
+  <header>
+    <div class="top row">
+      <svg class="soundings" viewBox="0 0 490 66" fill="none" aria-hidden="true" preserveAspectRatio="none">
+        <defs><path id="tide" d="M-8 12 C68 -36 121 53 195 21 S292 -8 348 15 S425 39 501 -10"/></defs>
+        <g stroke="#7aaff6" stroke-width=".8" opacity=".24">
+          <use href="#tide" y="-8"/><use href="#tide" y="-2"/><use href="#tide" y="4"/><use href="#tide" y="10"/>
+          <use href="#tide" y="16"/><use href="#tide" y="22"/><use href="#tide" y="28"/><use href="#tide" y="34"/>
+          <use href="#tide" y="40"/><use href="#tide" y="46"/><use href="#tide" y="52"/><use href="#tide" y="58"/>
+        </g>
+      </svg>
+      <h1><img src="/icon.svg" width="42" height="42" alt="">Tidemark <span>Usage</span></h1>
+      <div class="stamp" id="stamp">
+        <div>
+          <span id="connection" role="status">Connecting…</span>
+          <time id="synced"></time>
+        </div>
+        <button id="retry" hidden>Reconnect</button>
+      </div>
+    </div>
+  </header>
+  <main>
+    <section class="surface message" id="welcome">
+      <h2 id="welcome-title">Connecting to Tidemark…</h2>
+      <p id="welcome-detail"></p>
+      <noscript>Enable JavaScript to receive live usage updates.</noscript>
+    </section>
+
+    <section id="plans" hidden>
+      <div class="row heading">
+        <h2>Plan usage</h2>
+        <div class="switch" role="radiogroup" aria-label="Quota display" id="mode">
+          <label><input type="radio" name="quota-mode" value="used" checked><span>Used</span></label>
+          <label><input type="radio" name="quota-mode" value="remaining"><span>Remaining</span></label>
+        </div>
+      </div>
+      <div class="accounts"></div>
+      <p class="surface message" id="no-plans" hidden>No visible plans on the Mac.</p>
+    </section>
+
+    <section class="surface tokens" hidden>
+      <div class="plot">
+        <div class="row">
+          <h2>Daily tokens</h2>
+          <div class="switch" role="radiogroup" aria-label="Date range" id="range">
+            <label><input type="radio" name="chart-range" value="7"><span>7 days</span></label>
+            <label><input type="radio" name="chart-range" value="14"><span>14 days</span></label>
+            <label><input type="radio" name="chart-range" value="30" checked><span>30 days</span></label>
+          </div>
+        </div>
+        <p id="no-history" hidden>Token history was unavailable on the Mac for this upload.</p>
+        <div id="history">
+          <div class="summary">
+            <data class="big" id="total"></data>
+            <span class="average"><data id="average"></data> per day <span id="dates"></span></span>
+          </div>
+          <div class="chart">
+            <div class="grid" aria-hidden="true"><span></span><span></span><span></span><span>0</span></div>
+            <div class="bars" role="radiogroup" aria-label="Tokens by day"></div>
+          </div>
+        </div>
+      </div>
+      <aside class="inspect" aria-label="Selected day">
+        <div class="row">
+          <div class="day-nav">
+            <button id="previous" aria-label="Previous day"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m10 3-5 5 5 5"/></svg></button>
+            <h3 class="when" aria-live="polite"><time></time></h3>
+            <button id="next" aria-label="Next day"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg></button>
+          </div>
+          <span class="faint">Mac date · All apps</span>
+        </div>
+        <div class="day-count"><data class="big" id="day-total"></data> tokens</div>
+        <div class="mix" aria-hidden="true"><i class="read"></i><i class="input"></i><i class="write"></i><i class="output"></i></div>
+        <dl>
+          <div class="kind read"><dt>Cache read</dt><dd><data id="cacheRead"></data></dd></div>
+          <div class="kind input"><dt>Input</dt><dd><data id="input"></data></dd></div>
+          <div class="kind write"><dt>Cache write</dt><dd><data id="cacheWrite"></data></dd></div>
+          <div class="kind output"><dt>Output</dt><dd><data id="output"></data></dd></div>
+        </dl>
+      </aside>
+    </section>
+  </main>
+
+  <template id="plan-template">
+    <article class="surface account">
+      <div class="row">
+        <h3 class="provider">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+            <path class="burst" stroke-width="2.35" d="M12 2v20M2 12h20M3.34 7l17.32 10M7 3.34l10 17.32M17 3.34 7 20.66M20.66 7 3.34 17"/>
+            <g class="terminal" stroke-width="1.9"><rect x="2.4" y="3.2" width="19.2" height="17.6" rx="6"/><path d="m7 9 3.5 3L7 15m6.2-.2h3.5"/></g>
+            <path class="star" fill="currentColor" d="M12 1Q13 11 23 12Q13 13 12 23Q11 13 1 12Q11 11 12 1"/>
+          </svg>
+          <span class="name"></span><span class="tier"></span>
+        </h3>
+        <time class="age faint"></time>
+      </div>
+      <div class="windows"></div>
+      <p class="no-windows" hidden>No quota windows reported.</p>
+    </article>
+  </template>
+  <template id="window-template">
+    <div class="window">
+      <div class="orb" role="img">
+        <div class="lens">
+          <div class="water">
+            <svg viewBox="0 0 72 12" preserveAspectRatio="none" aria-hidden="true">
+              <path d="M0 5 Q9 0 18 5T36 5T54 5T72 5V12H0Z"/>
+              <path d="M0 8 Q9 13 18 8T36 8T54 8T72 8V12H0Z"/>
+            </svg>
+          </div>
+        </div>
+        <span class="pct"><span></span><small>%</small></span>
+      </div>
+      <div class="details">
+        <h4></h4>
+        <small class="problem"></small>
+        <small class="reset-label"></small>
+        <time class="reset"></time>
+        <time class="age faint"></time>
+      </div>
+    </div>
+  </template>
+  <template id="day-template">
+    <label class="day">
+      <input type="radio" name="day">
+      <span class="track"><i></i></span>
+      <span class="tick" aria-hidden="true"></span>
+    </label>
+  </template>
+</body>
+</html>

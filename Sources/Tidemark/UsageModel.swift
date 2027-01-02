@@ -19,10 +19,13 @@ final class UsageModel {
     private(set) var history: DashboardView.History
     var isRefreshing: Bool { usageLoad.isRunning }
     /// True while the Mac sleeps or the screen is locked.
-    var isSuspended = false
+    var isSuspended = false {
+        didSet { if isSuspended { webDashboard.suspend() } }
+    }
     /// Runs when the dashboard should show new figures; the argument says whether to animate.
     var onChange: ((_ animated: Bool) -> Void)?
     let codexSignIns: CodexSignInModel
+    let webDashboard: WebDashboardModel
 
     private let settings: SettingsStore
     private let service: UsageService
@@ -44,15 +47,18 @@ final class UsageModel {
         let environment = UsageEnvironment.current(proxyOverride: proxyOverride)
         service = UsageService(environment: environment, liveEnabled: settings.liveUsageEnabled)
         codexSignIns = CodexSignInModel(service: service)
+        webDashboard = WebDashboardModel(environment: environment)
         historyReader = UsageHistoryReader(environment: environment)
         history = DashboardView.History(range: settings.historyRange, view: settings.historyView)
         codexSignIns.onChange = { [weak self] in self?.refresh(userInitiated: true) }
+        webDashboard.onEnable = { [weak self] in self?.uploadIfReady() }
     }
 
     func start() {
         timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self, !self.isSuspended else { return }
+                self.webDashboard.minuteElapsed()
                 self.refresh(userInitiated: false)
             }
         }
@@ -75,6 +81,7 @@ final class UsageModel {
         codexTimer?.invalidate()
         codexTimer = nil
         codexSignIns.cancel()
+        webDashboard.suspend()
         usageLoad.cancel()
         historyLoad.cancel()
     }
@@ -103,7 +110,7 @@ final class UsageModel {
         if proxy != appliedProxyAddress {
             appliedProxyAddress = proxy
             proxyOverride.address = proxy
-            // Only live requests use the proxy. A Live Usage change refreshes below.
+            // Uploads use the new route at the next interval. A Live Usage change refreshes below.
             if settings.liveUsageEnabled && appliedLiveEnabled { refresh(userInitiated: true) }
         }
         guard appliedLiveEnabled != settings.liveUsageEnabled else { return }
@@ -121,6 +128,22 @@ final class UsageModel {
         refreshedAt = .now
         lastRefresh = .now
         onChange?(true)
+        uploadIfReady()
+    }
+
+    /// Wait for both reads only when we can reuse the companion's monthly history.
+    private func uploadIfReady() {
+        guard timer != nil, !isSuspended, webDashboard.isDue, refreshedAt != nil, !usageLoad.isRunning else { return }
+        var month: Result<UsageHistory, UsageHistoryIssue>?
+        if history.range == .thirtyDays {
+            guard !historyLoad.isRunning else { return }
+            if let issue = history.issue {
+                month = .failure(issue)
+            } else if let usage = history.usage {
+                month = .success(usage)
+            }
+        }
+        webDashboard.publish(usage, preferences: settings.display, month: month)
     }
 
     // MARK: - History
@@ -159,6 +182,7 @@ final class UsageModel {
                     self.history.issue = issue
                 }
                 self.onChange?(true)
+                self.uploadIfReady()
             })
     }
 }

@@ -1,0 +1,14 @@
+# 014 — Self-hosted usage dashboard: Action Log
+
+## Outcome (2027-01-02)
+
+The optional Web pane configures a single HTTPS origin. The Mac and the Node.js server share the [version 1 contract](000-plan.md). The server is part of this repository; it does not run inside the app or depend on macOS. [Deployment instructions](../../Server/README.md) use a private listener behind a TLS proxy. DNS, TLS credentials and host-specific settings stay outside the repository.
+
+- **One visibility rule.** `WebSnapshot` uses the visible dashboard order, not compact summary choices. It assigns fresh numbers within each service. These numbers can change when the user hides or reorders accounts; they are not stable identifiers. The four daily counts come from the normalized history, independent of account visibility. Reject unknown fields on the server as well as excluding them on the Mac.
+- **One refresh clock.** `WebDashboardModel` counts five scheduled minute ticks. Hover and manual refreshes do not advance that clock. The first upload after start, wake or unlock waits for quota observations and reuses the 30-day read when available. Other local ranges require a separate read, not a change to the local picker. A failed read omits history. This keeps Live Usage optional and avoids extra requests to providers.
+- **No credential forwarding.** An origin change cannot reuse another origin's login Keychain item. Even a redirect that strips the Authorization header can forward the body. `URLSessionTransport` refuses upload redirects; the provider clients retain their previous policy. Swift 6.4.4 crashed while generating the Objective-C thunk for the async redirect delegate, so the delegate uses the completion-handler form. Keychain refusal and HTTP 401/403 turn off uploads instead of repeating prompts. Transient failures wait for a new snapshot.
+- **One private record.** The service requires distinct viewer and uploader credentials. There is no public-read mode. Only a successful replacement of the private file advances the stream. An identical retry does not change `receivedAt`; older or conflicting data cannot move the page backwards. A timestamp over five minutes ahead of the server would block subsequent legitimate writes, so the server rejects it. Last-upload age and quota freshness are independent.
+
+## Evidence
+
+`WebPublisherTests` covers origin isolation and field selection. `UsageHistoryTests.viewsAddRollupsDedupSessionsAndNormalizeInput` covers the daily projection with a real SQLite fixture. `Server/test.mjs` covers credential separation, validation, replay and restart. A native URL session returned 307 and 308 to the uploader without following them. On the deployed HTTPS route, an open authenticated event stream received a synthetic 30-day snapshot and a new connection replayed the same record. The test record was removed. The installation uses loopback port 8788 because 8787 was occupied; the module default did not change.

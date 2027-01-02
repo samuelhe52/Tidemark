@@ -48,6 +48,10 @@ For Codex accounts you aren't using, sign in under Settings > Accounts and Tidem
 
 Usage history needs CC Switch. Quota for Claude Code and your active Codex account also works without it.
 
+**Web dashboard** (off by default) sends plan usage for all visible accounts and 30 days of daily token totals to [your own server](Server/README.md) every five minutes. Hiding an account removes its plan on the next upload, not its tokens from the daily totals. Request logs, email addresses, account IDs and provider credentials stay on your Mac.
+
+In Settings > Web, enter the server's HTTPS address and upload key, then turn on Upload usage. The site uses a separate password. Open pages update automatically. Stopping uploads leaves the last snapshot on the server.
+
 ## Build
 
 ```sh

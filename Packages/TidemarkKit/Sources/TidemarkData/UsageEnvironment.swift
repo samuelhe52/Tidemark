@@ -17,7 +17,7 @@ public protocol CredentialStore: Sendable {
 }
 
 public protocol HTTPTransport: Sendable {
-    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse)
+    func data(for request: URLRequest, followRedirects: Bool) async throws -> (Data, HTTPURLResponse)
 }
 
 /// Where Tidemark looks, and how it reaches credentials and the network.
@@ -124,9 +124,8 @@ struct KeychainCredentialStore: CredentialStore {
         ]
         var status = SecItemUpdate(item as CFDictionary, [kSecValueData as String: data] as CFDictionary)
         if status == errSecItemNotFound {
-            let new = item.merging([
-                kSecValueData as String: data, kSecAttrLabel as String: "Tidemark Codex Sign-ins"
-            ]) { $1 }
+            let label = service == WebPublisher.keychainService ? "Tidemark Web Dashboard" : "Tidemark Codex Sign-ins"
+            let new = item.merging([kSecValueData as String: data, kSecAttrLabel as String: label]) { $1 }
             status = SecItemAdd(new as CFDictionary, nil)
         }
         guard status == errSecSuccess else { throw CredentialAccessError(status: status) }
@@ -140,7 +139,7 @@ final class URLSessionTransport: HTTPTransport {
         self.proxy = proxy
     }
 
-    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+    func data(for request: URLRequest, followRedirects: Bool) async throws -> (Data, HTTPURLResponse) {
         guard let url = request.url else { throw URLError(.badURL) }
         // No disk or memory cache and no cookies: answers are read once and dropped.
         let configuration = URLSessionConfiguration.ephemeral
@@ -150,10 +149,21 @@ final class URLSessionTransport: HTTPTransport {
         configuration.timeoutIntervalForRequest = 15
         configuration.timeoutIntervalForResource = 30
         try UsageProxy.configure(configuration, route: await proxy.route(for: url))
+        try Task.checkCancellation()
         let session = URLSession(configuration: configuration)
         defer { session.finishTasksAndInvalidate() }
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await session.data(for: request, delegate: followRedirects ? nil : NoRedirects())
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         return (data, http)
+    }
+
+    // A 307 or 308 could otherwise forward the snapshot body to a different host. (docs-ai 014)
+    private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+        func urlSession(
+            _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+            newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
+        ) {
+            completionHandler(nil)
+        }
     }
 }
