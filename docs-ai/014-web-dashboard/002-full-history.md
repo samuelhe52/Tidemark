@@ -18,6 +18,25 @@ App types and model names are now the only free-form text that leaves the Mac. A
 
 **An upgraded server starts empty** if its stored record has an older version. Failing closed there, as it does for a corrupt record, would stop the service on every contract change. Upgrade the server before the Mac.
 
+## The page
+
+| Choice | Reason |
+| --- | --- |
+| One row per account with quota windows in shared columns, instead of a card of orbs per account. | Orbs took most of the first screen and could not be compared with each other. The usage panel now starts on the first screen. |
+| A thin mark on each gauge shows where even use would be by now. | "62% used" says little without the time left. The mark is arithmetic on `durationSeconds`; only the Mac decides whether to warn. |
+| The browser draws the all-time heat map or monthly bars with a control in the panel. | The companion has this in Settings, which the page does not have. |
+| Details appear above the plot, not beside the pointer. | Beside it, they hid the neighboring bars. |
+| Arrow keys move through the marks, and a tap keeps the details open. | Hover alone would leave phones and keyboards without the numbers. |
+| Product logos come from `@lobehub/icons-static-svg` and interface icons from Lucide. | SF Symbols are licensed for apps on Apple platforms, not for websites. |
+
+Bucket labels are parsed and formatted as UTC so that a viewer in another time zone sees the Mac's hours. The page says so only when the two clocks differ.
+
 ## Evidence
 
 On the maintainer's database (10 months, 58 models) the whole body is 32 KB, or 12 KB compressed, and takes 0.4 s to read and encode in a debug build. The server limit rises from 64 KB to 1 MB because a history can reach back 20 years. `UsageHistoryTests.viewsAddRollupsDedupSessionsAndNormalizeInput` checks the rows against the companion's history; `Server/test.mjs` covers validation and the stored-version upgrade.
+
+Checked with that history in Chromium and WebKit, in light and dark: hover, arrow keys, tap and tap away, every range and breakdown, no horizontal overflow from 320 to 1000 px, an upload arriving while a bar is selected, and a snapshot without plans or history.
+
+## Open issues
+
+An existing deployment needs the new server files, and its proxy must accept bodies over 64 KB.
