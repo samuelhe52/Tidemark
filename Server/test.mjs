@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -83,6 +84,16 @@ test("fails closed without separate credentials, a data directory and valid priv
   await stop();
   writeFileSync(env.TIDEMARK_VIEW_PASSWORD_FILE, "\n");
   assert.throws(() => createDashboardServer({ ...env, TIDEMARK_DATA_DIR: join(env.TIDEMARK_DATA_DIR, "empty") }));
+});
+
+test("runs from a symlinked release directory", t => {
+  const dir = mkdtempSync(join(tmpdir(), "tidemark-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  symlinkSync(import.meta.dirname, join(dir, "current"));
+  // Without credentials it must fail loudly, not exit as if it had nothing to do.
+  const run = spawnSync(process.execPath, [join(dir, "current", "tidemark.mjs")], { env: {}, encoding: "utf8" });
+  assert.match(run.stderr, /could not start/);
+  assert.equal(run.status, 1);
 });
 
 test("all reads require the viewer password and only bearer can replace the snapshot", async t => {

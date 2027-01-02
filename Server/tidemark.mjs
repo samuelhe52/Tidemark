@@ -4,7 +4,7 @@ import {
   renameSync, rmSync, writeFileSync,
 } from "node:fs";
 import { createServer } from "node:http";
-import { join, resolve, sep } from "node:path";
+import { join, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { snapshotVersion, validRecord, validSnapshot } from "./snapshot.mjs";
 
@@ -179,7 +179,8 @@ export function createDashboardServer(env = process.env) {
   return server;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
+// Node resolves symlinks in the module path, but not in the command line.
+if (process.argv[1] && realpathSync(process.argv[1]) === import.meta.filename) {
   try {
     const port = Number(process.env.TIDEMARK_PORT ?? 8787);
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid port");
