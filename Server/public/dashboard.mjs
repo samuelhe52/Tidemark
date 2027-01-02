@@ -732,6 +732,11 @@ function onMessage(event) {
   } else {
     received = undefined
   }
+  // The upload may have hidden what the open details describe.
+  if (tipOwner && !tipOwner.checkVisibility()) {
+    select(null)
+    hideTip()
+  }
   tick()
 }
 
