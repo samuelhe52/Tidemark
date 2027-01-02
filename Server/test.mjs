@@ -88,7 +88,7 @@ test("fails closed without separate credentials, a data directory and valid priv
 test("all reads require the viewer password and only bearer can replace the snapshot", async t => {
   const { get, put, start, basic, bearer } = fixture(t);
   await start();
-  for (const path of ["/", "/dashboard.mjs", "/dashboard.css", "/icon.svg", "/v1/events"]) {
+  for (const path of ["/", "/dashboard.mjs", "/dashboard.css", "/icon.svg", "/icons.svg", "/v1/events"]) {
     const denied = await get(path, null);
     assert.equal(denied.status, 401);
     assert.match(denied.headers.get("www-authenticate"), /^Basic /);

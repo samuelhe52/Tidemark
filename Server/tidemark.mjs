@@ -16,6 +16,7 @@ const assets = new Map([
   ["/dashboard.css", "dashboard.css", "text/css"],
   ["/dashboard.mjs", "dashboard.mjs", "text/javascript"],
   ["/icon.svg", "icon.svg", "image/svg+xml"],
+  ["/icons.svg", "icons.svg", "image/svg+xml"],
 ].map(([route, file, type]) => [route, { type, body: readFileSync(join(publicDir, file)) }]));
 
 function privatePath(path) {
